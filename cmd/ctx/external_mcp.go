@@ -36,7 +36,17 @@ func externalMCP(args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(out, "ado    Azure DevOps\naws    AWS API\nazure  Azure MCP Server")
 		return 0
 	}
-	err := projectMCP(args, out)
+	var err error
+	if args[0] == "retarget" {
+		// Internal: ctx rename moves ctx's own launch entries to the new name.
+		if len(args) < 4 || !mcpName.MatchString(args[1]) || !mcpName.MatchString(args[2]) {
+			err = errMCPUsage
+		} else {
+			err = retargetMCP(args[1], args[2], args[3:], out)
+		}
+	} else {
+		err = projectMCP(args, out)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "ctx mcp:", err)
 		if errors.Is(err, errMCPUsage) {

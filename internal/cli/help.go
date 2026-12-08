@@ -95,6 +95,7 @@ func helpCard(ver string) string {
 		"  verify [name]    One profile: live ssh -T, gh match, paths, email",
 		"  edit   <name>    Open profile in $EDITOR",
 		"  remove <name>    Delete profile + secrets (rm, del)",
+		"  rename <name> <new>  Rename a profile everywhere it is used",
 		"  undo             Restore last backup",
 		"  install-hook     Install mise + ctx hooks into shell rc",
 		"  upgrade [--check] Re-run installer, or check for newer version",

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -160,4 +161,84 @@ func mergeProjectTOML(old, generated []byte) ([]byte, error) {
 		return nil, errors.New("cannot add MCP entries without conflicting with existing TOML")
 	}
 	return data, nil
+}
+
+// retargetMCP rewrites ctx's own launch registrations ("mcp", "launch", old,
+// SERVER) in project configs to name profile new instead. Other entries and
+// settings are left alone; a file without such an entry is not written.
+func retargetMCP(old, new string, files []string, out io.Writer) error {
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var updated []byte
+		if strings.HasSuffix(path, ".toml") {
+			updated, err = retargetTOML(data, old, new)
+		} else {
+			updated, err = retargetJSON(data, old, new)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if updated == nil {
+			continue
+		}
+		err = atomicfile.WriteThrough(path, updated, func(mode os.FileMode, _ bool) os.FileMode { return mode }, nil)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Updated %s\n", path)
+	}
+	return nil
+}
+
+func isLaunchOf(args []any, client string) bool {
+	return len(args) == 4 && args[0] == "mcp" && args[1] == "launch" && args[2] == client
+}
+
+func retargetJSON(data []byte, old, new string) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil || doc == nil {
+		return nil, errors.New("expected a JSON object")
+	}
+	raw, ok := doc["mcpServers"]
+	if !ok {
+		return nil, nil
+	}
+	var servers map[string]map[string]any
+	if err := json.Unmarshal(raw, &servers); err != nil {
+		return nil, errors.New("expected mcpServers object")
+	}
+	changed := false
+	for _, reg := range servers {
+		if args, ok := reg["args"].([]any); ok && isLaunchOf(args, old) {
+			args[2] = new
+			changed = true
+		}
+	}
+	if !changed {
+		return nil, nil
+	}
+	b, err := json.Marshal(servers)
+	if err != nil {
+		return nil, err
+	}
+	doc["mcpServers"] = b
+	b, err = json.MarshalIndent(doc, "", "  ")
+	return append(b, '\n'), err
+}
+
+// retargetTOML edits only the args lines ctx wrote, keeping comments and layout.
+func retargetTOML(data []byte, old, new string) ([]byte, error) {
+	re := regexp.MustCompile(`(?m)^(\s*args\s*=\s*\[\s*"mcp"\s*,\s*"launch"\s*,\s*)"` + regexp.QuoteMeta(old) + `"(\s*,\s*"[A-Za-z0-9_.-]+"\s*\])`)
+	if !re.Match(data) {
+		return nil, nil
+	}
+	updated := re.ReplaceAll(data, []byte(`${1}"`+new+`"${2}`))
+	var check map[string]any
+	if _, err := toml.Decode(string(updated), &check); err != nil {
+		return nil, errors.New("cannot parse TOML after the update")
+	}
+	return updated, nil
 }

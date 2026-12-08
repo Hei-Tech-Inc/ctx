@@ -94,6 +94,7 @@ cmd_help() {
       "  verify [name]    One profile: live ssh -T, gh match, paths, email" \
       "  edit   <name>    Open profile in \$EDITOR" \
       "  remove <name>    Delete profile + secrets (rm, del)" \
+      "  rename <name> <new>  Rename a profile everywhere it is used" \
       "  undo             Restore last backup" \
       "  install-hook     Install mise + ctx hooks into shell rc" \
       "  upgrade [--check] Re-run installer, or check for newer version" \
@@ -165,6 +166,7 @@ ${_b}MAINTENANCE${_r}
   verify [name]         One profile: live ssh -T, gh match, paths, email
   edit   <name>         Open profile config in \$EDITOR
   remove <name>         Delete profile + stored secrets (rm, del)
+  rename <name> <new>   Rename a profile (config, Git, SSH, secrets, repos)
   undo                  Restore last backup
   install-hook [rc]     Install mise + ctx hooks into shell rc
   upgrade [--check]     Re-run installer, or compare to latest on main
@@ -237,6 +239,7 @@ _ctx() {
     'remove:Delete a profile'
     'rm:Alias for remove'
     'del:Alias for remove'
+    'rename:Rename a profile'
     'undo:Restore last backup'
     'install-hook:Install shell hooks'
     'upgrade:Update ctx via installer'
@@ -283,7 +286,7 @@ _ctx() {
     3)
       case ${words[2]} in
         --dry-run|--quiet|-q|--no-gum|--json) _describe 'ctx commands' cmds ;;
-        use|edit|offboard|remove|rm|del|verify) _describe 'profiles' profiles ;;
+        use|edit|offboard|remove|rm|del|rename|verify) _describe 'profiles' profiles ;;
         env) local fl=('-p:Profile' '--profile:Profile' '--secrets:Include secrets' '--fish:Fish syntax'); _describe 'env flags' fl ;;
         run) local fl=('-p:Profile' '--profile:Profile'); _describe 'run flags' fl ;;
         mcp) local sub=('install:Register with Claude Code or Cursor' 'catalog:Show presets' 'enable:Enable a preset' 'disable:Disable a preset' 'list:Show enabled servers' 'connect:Configure this project' 'config:Print external server config' 'launch:Serve one external server' '--profile:Serve one profile'); _describe 'mcp options' sub ;;
@@ -349,7 +352,7 @@ ZSH
     bash) cat <<'BASH'
 _ctx_comp() {
   local cur="${COMP_WORDS[COMP_CWORD]}" prev="${COMP_WORDS[COMP_CWORD-1]}"
-  local cmds="init setup import add use deactivate organize explain offboard dashboard list ls status st clone workdir-prompt config secret verify edit remove rm del undo install-hook upgrade uninstall doctor guard run env agent-rules mcp knowledge completion version help"
+  local cmds="init setup import add use deactivate organize explain offboard dashboard list ls status st clone workdir-prompt config secret verify edit remove rm del rename undo install-hook upgrade uninstall doctor guard run env agent-rules mcp knowledge completion version help"
   local profiles; profiles=$(ctx list 2>/dev/null | grep '^  [a-z]' | awk '{print $1}' | tr '\n' ' ')
   local w1="${COMP_WORDS[1]-}"
   # ctx list|status [--json]
@@ -379,7 +382,7 @@ _ctx_comp() {
     return
   fi
   case "$prev" in
-    use|edit|offboard|remove|rm|del|verify) COMPREPLY=($(compgen -W "$profiles" -- "$cur")) ;;
+    use|edit|offboard|remove|rm|del|rename|verify) COMPREPLY=($(compgen -W "$profiles" -- "$cur")) ;;
     env) COMPREPLY=($(compgen -W "-p --profile --secrets --fish" -- "$cur")) ;;
     run) COMPREPLY=($(compgen -W "-p --profile" -- "$cur")) ;;
     mcp) COMPREPLY=($(compgen -W "install catalog enable list disable connect config launch --profile" -- "$cur")) ;;
@@ -423,7 +426,7 @@ complete -c ctx -n '__fish_use_subcommand' -l no-gum -d 'Plain prompts'
 complete -c ctx -n '__fish_use_subcommand' -s v -l version -d 'Print version'
 complete -c ctx -n '__fish_use_subcommand' -s h -l help -d 'Show help'
 
-complete -c ctx -n '__fish_use_subcommand' -a 'init setup import add use deactivate organize explain offboard dashboard list ls status st clone workdir-prompt config secret verify edit remove rm del undo install-hook upgrade uninstall doctor guard run env agent-rules mcp knowledge completion version help'
+complete -c ctx -n '__fish_use_subcommand' -a 'init setup import add use deactivate organize explain offboard dashboard list ls status st clone workdir-prompt config secret verify edit remove rm del rename undo install-hook upgrade uninstall doctor guard run env agent-rules mcp knowledge completion version help'
 
 complete -c ctx -n '__fish_seen_subcommand_from ctx help' -a 'setup' -d 'Wizard and --config reference'
 complete -c ctx -n '__fish_seen_subcommand_from ctx guard' -a 'status install uninstall remove check'
@@ -432,7 +435,7 @@ complete -c ctx -n '__fish_seen_subcommand_from ctx use' -a '(__fish_ctx_profile
 complete -c ctx -n '__fish_seen_subcommand_from ctx use' -l eval -d 'Print shell exports for eval' -x -a 'fish bash'
 complete -c ctx -n '__fish_seen_subcommand_from ctx edit' -a '(__fish_ctx_profiles)'
 complete -c ctx -n '__fish_seen_subcommand_from ctx offboard' -a '(__fish_ctx_profiles)'
-complete -c ctx -n '__fish_seen_subcommand_from ctx remove rm del' -a '(__fish_ctx_profiles)'
+complete -c ctx -n '__fish_seen_subcommand_from ctx remove rm del rename' -a '(__fish_ctx_profiles)'
 complete -c ctx -n '__fish_seen_subcommand_from ctx verify' -a '(__fish_ctx_profiles)'
 
 complete -c ctx -n '__fish_seen_subcommand_from ctx env' -s p -l profile -d 'Profile' -x -a '(__fish_ctx_profiles)'
@@ -594,6 +597,7 @@ main() {
       _ctx_core_forward remove "$@"
       cmd_remove "${1:-}"
       ;;
+    rename) cmd_rename "$@" ;;
     undo)
       _ctx_core_forward undo "$@"
       cmd_undo

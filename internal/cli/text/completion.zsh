@@ -21,6 +21,7 @@ _ctx() {
     'remove:Delete a profile'
     'rm:Alias for remove'
     'del:Alias for remove'
+    'rename:Rename a profile'
     'undo:Restore last backup'
     'install-hook:Install shell hooks'
     'upgrade:Update ctx via installer'
@@ -67,7 +68,7 @@ _ctx() {
     3)
       case ${words[2]} in
         --dry-run|--quiet|-q|--no-gum|--json) _describe 'ctx commands' cmds ;;
-        use|edit|offboard|remove|rm|del|verify) _describe 'profiles' profiles ;;
+        use|edit|offboard|remove|rm|del|rename|verify) _describe 'profiles' profiles ;;
         env) local fl=('-p:Profile' '--profile:Profile' '--secrets:Include secrets' '--fish:Fish syntax'); _describe 'env flags' fl ;;
         run) local fl=('-p:Profile' '--profile:Profile'); _describe 'run flags' fl ;;
         mcp) local sub=('install:Register with Claude Code or Cursor' 'catalog:Show presets' 'enable:Enable a preset' 'disable:Disable a preset' 'list:Show enabled servers' 'connect:Configure this project' 'config:Print external server config' 'launch:Serve one external server' '--profile:Serve one profile'); _describe 'mcp options' sub ;;

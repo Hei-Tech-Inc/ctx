@@ -7,6 +7,7 @@ import (
 	"github.com/Hei-Tech-Inc/ctx/internal/ctxconfig"
 	"github.com/Hei-Tech-Inc/ctx/internal/profile"
 	"github.com/Hei-Tech-Inc/ctx/internal/secret"
+	"github.com/Hei-Tech-Inc/ctx/internal/shortcuts"
 	"github.com/Hei-Tech-Inc/ctx/internal/tui"
 )
 
@@ -82,7 +83,15 @@ func Remove(t tui.Term, args []string) int {
 		return u.die(err.Error())
 	}
 	_ = os.Remove(profile.Dir() + "/" + name + ".conf")
+	shortcuts.Refresh(filepath.Dir(profile.Dir()), shortcutOut{u})
 	u.success("Profile '" + name + "' removed.")
 	u.say("")
 	return 0
 }
+
+// shortcutOut adapts ui to shortcuts.Out.
+type shortcutOut struct{ u ui }
+
+func (o shortcutOut) Success(s string) { o.u.success(s) }
+func (o shortcutOut) Warn(s string)    { o.u.warn(s) }
+func (o shortcutOut) Dim(s string)     { o.u.dim(s) }

@@ -2088,6 +2088,124 @@ EOS
   export PATH="$td/fake:$ROOT_DIR/bin:$PATH"
 }
 
+# Setup writes ~/.ctx/shortcuts.sh (ctx on PATH + one alias per workspace) and
+# one rc block; Go and Bash write the same file; remove and rename refresh it.
+test_setup_shortcuts() {
+  (
+    set -euo pipefail
+    local td mode out
+    td="$(cd "$(mktemp -d)" && pwd -P)"
+    for mode in on off; do
+      export HOME="$td/$mode/home" CTX_DIR="$td/$mode/home/.ctx" GIT_CONFIG_NOSYSTEM=1 CTX_SECRET_PROVIDER=file SHELL=/bin/bash CTX_CORE=$mode
+      mkdir -p "$HOME" "$td/$mode/w/acme" "$td/$mode/w/ls"
+      for n in acme beta ls; do
+        printf 'PROFILE_NAME=%s\nGIT_NAME=Dev\nGIT_EMAIL=dev@acme.com\nWORK_DIR=%s\n' "$n" "$td/$mode/w/$n" >"$td/$mode/$n.cfg"
+      done
+      out="$(cd "$td/$mode/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/$mode/acme.cfg" -y 2>&1)" || { echo "setup $mode: $out"; exit 1; }
+      [[ "$out" == *"Shortcut: type 'acme' in a new terminal to go to $td/$mode/w/acme"* ]] || { echo "message $mode: $out"; exit 1; }
+      grep -qxF "alias acme='cd \"$td/$mode/w/acme\"'" "$CTX_DIR/shortcuts.sh" || { echo "alias $mode"; cat "$CTX_DIR/shortcuts.sh"; exit 1; }
+      grep -qF "PATH=\"$ROOT_DIR/bin:\$PATH\"" "$CTX_DIR/shortcuts.sh" || { echo "PATH $mode"; exit 1; }
+      grep -qxF "alias acme 'cd \"$td/$mode/w/acme\"'" "$CTX_DIR/shortcuts.fish" || { echo "fish $mode"; exit 1; }
+      (cd "$td/$mode/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/$mode/beta.cfg" -y >/dev/null 2>&1) || { echo "setup beta $mode"; exit 1; }
+      [[ "$(grep -c '^# BEGIN ctx shortcuts$' "$HOME/.bashrc")" == 1 ]] || { echo "rc block $mode"; cat "$HOME/.bashrc"; exit 1; }
+      grep -q "^alias beta=" "$CTX_DIR/shortcuts.sh" || { echo "beta $mode"; exit 1; }
+      # A name that is already a command gets no alias.
+      out="$(cd "$td/$mode/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/$mode/ls.cfg" -y 2>&1)" || { echo "setup ls $mode: $out"; exit 1; }
+      [[ "$out" == *"No shortcut for 'ls': a command named 'ls' already exists."* ]] || { echo "ls msg $mode: $out"; exit 1; }
+      ! grep -q '^alias ls=' "$CTX_DIR/shortcuts.sh" || { echo "ls alias $mode"; exit 1; }
+      # The alias works in a shell that sources the rc block.
+      out="$(HOME="$HOME" bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"
+beta
+pwd')"
+      [[ "$out" == "$td/$mode/w/beta" ]] || { echo "cd $mode: $out"; exit 1; }
+      printf 'y\n' | "$ROOT_DIR/bin/ctx" --no-gum remove beta >/dev/null 2>&1 || { echo "remove $mode"; exit 1; }
+      ! grep -q '^alias beta=' "$CTX_DIR/shortcuts.sh" || { echo "beta kept $mode"; exit 1; }
+    done
+    diff <(sed "s#$td/on#X#g" "$td/on/home/.ctx/shortcuts.sh") <(sed "s#$td/off#X#g" "$td/off/home/.ctx/shortcuts.sh") \
+      || { echo "Go and Bash shortcuts differ"; exit 1; }
+    diff <(sed "s#$td/on#X#g" "$td/on/home/.bashrc") <(sed "s#$td/off#X#g" "$td/off/home/.bashrc") \
+      || { echo "Go and Bash rc blocks differ"; exit 1; }
+    # shortcuts=off: no files, no rc block.
+    export HOME="$td/no/home" CTX_DIR="$td/no/home/.ctx" CTX_CORE=on
+    mkdir -p "$CTX_DIR" "$td/no/w/acme"
+    printf 'shortcuts=off\n' >"$CTX_DIR/config"
+    printf 'PROFILE_NAME=acme\nGIT_NAME=Dev\nGIT_EMAIL=dev@acme.com\nWORK_DIR=%s\n' "$td/no/w/acme" >"$td/no/acme.cfg"
+    (cd "$td/no/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/no/acme.cfg" -y >/dev/null 2>&1) || { echo "setup off"; exit 1; }
+    [[ ! -e "$CTX_DIR/shortcuts.sh" && ! -e "$HOME/.bashrc" ]] || { echo "shortcuts=off ignored"; exit 1; }
+    rm -rf "$td"
+  ) || fail "setup shortcuts"
+  pass "setup adds client shortcuts and ctx to PATH once; Go and Bash agree; off is respected"
+}
+
+# A sandbox profile acme with every piece rename touches.
+_rename_sandbox() {
+  local td="$1"
+  export HOME="$td/home" CTX_DIR="$td/home/.ctx" GIT_CONFIG_NOSYSTEM=1 CTX_SECRET_PROVIDER=file SHELL=/bin/bash
+  mkdir -p "$HOME/.ssh" "$td/w/acme" "$td/elsewhere"
+  echo key >"$HOME/.ssh/id_acme"
+  printf 'PROFILE_NAME=acme\nGIT_NAME=Dev\nGIT_EMAIL=dev@acme.com\nWORK_DIR=%s\nSSH_KEY_PATH=%s\n' "$td/w/acme" "$HOME/.ssh/id_acme" >"$td/cfg"
+  (cd "$td/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/cfg" -y >/dev/null 2>&1) || { echo "setup"; exit 1; }
+  printf 'sekrit\n' | "$ROOT_DIR/bin/ctx" --no-gum secret set acme API_KEY >/dev/null 2>&1 || { echo "secret"; exit 1; }
+  git init -q "$td/w/acme/svc"
+  git -C "$td/w/acme/svc" remote add origin git@github-acme:org/svc.git
+  git -C "$td/w/acme/svc" remote add mirror git@github-acmex:org/svc.git
+  git init -q "$td/elsewhere/tool"
+  git -C "$td/elsewhere/tool" remote add origin ssh://git@github-acme/org/tool.git
+  "$ROOT_DIR/bin/ctx" organize adopt acme "$td/elsewhere/tool" >/dev/null || { echo "adopt"; exit 1; }
+  mkdir -p "$td/w/acme/svc/api/.codex" "$CTX_DIR/mcp/acme" "$CTX_DIR/knowledge/acme"
+  printf '{"mcpServers": {"ado": {"command": "/x/ctx-core", "args": ["mcp", "launch", "acme", "ado"]}}}\n' >"$td/w/acme/svc/api/.mcp.json"
+  printf '# keep\n[mcp_servers.ado]\ncommand = "/x/ctx-core"\nargs = ["mcp", "launch", "acme", "ado"]\n' >"$td/w/acme/svc/api/.codex/config.toml"
+  printf 'profile=acme\n' >"$td/elsewhere/tool/.ctx"
+  "$ROOT_DIR/bin/ctx" use acme >/dev/null 2>&1 || { echo "use"; exit 1; }
+}
+
+test_rename_profile() {
+  (
+    set -euo pipefail
+    local td out before
+    td="$(cd "$(mktemp -d)" && pwd -P)"
+    _rename_sandbox "$td"
+    before="$(_tree_digest "$td")"
+    out="$("$ROOT_DIR/bin/ctx" --no-gum --dry-run rename acme acme-corp 2>&1)" || { echo "dry-run: $out"; exit 1; }
+    [[ "$out" == *"git@github-acme:org/svc.git → git@github-acme-corp:org/svc.git"* && "$out" == *"$td/elsewhere/tool/.ctx"* ]] || { echo "preview: $out"; exit 1; }
+    [[ "$(_tree_digest "$td")" == "$before" ]] || { echo "dry-run changed files"; exit 1; }
+    printf 'n\n' | "$ROOT_DIR/bin/ctx" --no-gum rename acme acme-corp >/dev/null 2>&1 && { echo "decline succeeded"; exit 1; }
+    [[ "$(_tree_digest "$td")" == "$before" ]] || { echo "decline changed files"; exit 1; }
+    for bad in "acme Acme" "acme acme" "ghost new" "acme a/b"; do
+      # shellcheck disable=SC2086
+      "$ROOT_DIR/bin/ctx" --no-gum rename $bad </dev/null >/dev/null 2>&1 && { echo "accepted: $bad"; exit 1; }
+    done
+    mkdir -p "$CTX_DIR/knowledge/taken"
+    out="$("$ROOT_DIR/bin/ctx" --no-gum rename acme taken </dev/null 2>&1)" && { echo "collision accepted"; exit 1; }
+    [[ "$out" == *"still in use by: $CTX_DIR/knowledge/taken"* ]] || { echo "collision: $out"; exit 1; }
+    rmdir "$CTX_DIR/knowledge/taken"
+
+    printf 'y\n' | "$ROOT_DIR/bin/ctx" --no-gum rename acme acme-corp >"$td/out" 2>&1 || { echo "rename: $(cat "$td/out")"; exit 1; }
+    [[ -f "$CTX_DIR/profiles/acme-corp.conf" && ! -e "$CTX_DIR/profiles/acme.conf" ]] || { echo "conf"; exit 1; }
+    grep -qx 'PROFILE_NAME=acme-corp' "$CTX_DIR/profiles/acme-corp.conf" || { echo "PROFILE_NAME"; exit 1; }
+    [[ -f "$HOME/.config/git/ctx-acme-corp" && ! -e "$HOME/.config/git/ctx-acme" ]] || { echo "identity"; exit 1; }
+    grep -qxF "  path = $HOME/.config/git/ctx-acme-corp" "$HOME/.gitconfig" || { echo "gitconfig include"; exit 1; }
+    ! grep -qxF "  path = $HOME/.config/git/ctx-acme" "$HOME/.gitconfig" && ! grep -q 'projects/acme\.gitconfig' "$HOME/.gitconfig" || { echo "old include"; exit 1; }
+    [[ "$(git config --file "$HOME/.config/git/ctx-acme-corp" --get-all url.git@github-acme-corp:.insteadOf | head -1)" == git@github.com: ]] || { echo "insteadOf"; exit 1; }
+    grep -qx 'Host github-acme-corp' "$HOME/.ssh/ctx_config" && ! grep -qx 'Host github-acme' "$HOME/.ssh/ctx_config" || { echo "ssh"; exit 1; }
+    [[ "$(git -C "$td/w/acme/svc" remote get-url origin)" == git@github-acme-corp:org/svc.git ]] || { echo "remote"; exit 1; }
+    [[ "$(git -C "$td/w/acme/svc" remote get-url mirror)" == git@github-acmex:org/svc.git ]] || { echo "other remote changed"; exit 1; }
+    [[ "$(git -C "$td/elsewhere/tool" remote get-url origin)" == ssh://git@github-acme-corp/org/tool.git ]] || { echo "adopted remote"; exit 1; }
+    [[ "$(cd "$td/elsewhere/tool" && git var GIT_AUTHOR_IDENT)" == "Dev <dev@acme.com>"* ]] || { echo "adopted identity"; exit 1; }
+    [[ "$("$ROOT_DIR/bin/ctx" secret get acme-corp API_KEY)" == sekrit ]] || { echo "secret moved"; exit 1; }
+    [[ ! -e "$CTX_DIR/secrets/acme" ]] || { echo "old secret kept"; exit 1; }
+    [[ -d "$CTX_DIR/mcp/acme-corp" && -d "$CTX_DIR/knowledge/acme-corp" && ! -e "$CTX_DIR/mcp/acme" ]] || { echo "dirs"; exit 1; }
+    grep -q '"acme-corp"' "$td/w/acme/svc/api/.mcp.json" || { echo "mcp json"; exit 1; }
+    grep -qx 'args = \["mcp", "launch", "acme-corp", "ado"\]' "$td/w/acme/svc/api/.codex/config.toml" || { echo "mcp toml"; exit 1; }
+    grep -qx '# keep' "$td/w/acme/svc/api/.codex/config.toml" || { echo "toml comment"; exit 1; }
+    grep -qx 'profile=acme' "$td/elsewhere/tool/.ctx" || { echo ".ctx changed"; exit 1; }
+    grep -qx 'active=acme-corp' "$CTX_DIR/config" || { echo "active"; exit 1; }
+    grep -q "^alias acme-corp=" "$CTX_DIR/shortcuts.sh" && ! grep -q "^alias acme=" "$CTX_DIR/shortcuts.sh" || { echo "shortcuts"; exit 1; }
+    rm -rf "$td"
+  ) || fail "rename profile"
+  pass "rename moves config, Git, SSH, secrets, remotes, MCP configs, shortcuts; dry-run and decline change nothing"
+}
+
 # Paths and file hashes under a directory (for "nothing changed" checks).
 _tree_digest() {
   (cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec shasum {} + | LC_ALL=C sort)
@@ -3314,5 +3432,7 @@ test_installer_requires_release_checksum
 test_installer_honors_ctx_repo
 test_temp_guard_restores_traps
 test_upgrade_dry_run_and_temp_cleanup
+test_setup_shortcuts
+test_rename_profile
 bash "$ROOT_DIR/test/organize-sources.sh"
 echo "All tests passed."

@@ -200,6 +200,8 @@ ctx use <name>
 
 For an unowned ordinary checkout, choose an existing client to adopt the repository root or create a client with just a name and Git identity. The creation screen uses the checkout's current Git settings as suggestions and previews the profile, Git include, and optional new `mise.toml` before writing. The local identity check runs immediately after either action. The full wizard is still available through the menu or `ctx setup --scope full`. Piped input, batch configuration, and `--dry-run` retain their existing wizard flows.
 
+**Client shortcuts.** After setup writes a profile that has a workspace folder, typing the client's name in a new terminal takes you there: `acme` runs `cd ~/clients/acme`, and the autoswitch hook then switches to that client. Setup writes the aliases to `~/.ctx/shortcuts.sh` (and `shortcuts.fish`) along with a line that puts `ctx` itself on `PATH`, so `ctx` works from any folder even when you run it from a cloned repository. It adds one `# BEGIN ctx shortcuts` block to the rc file for `$SHELL` (`~/.zshrc`, `~/.bashrc` or `~/.config/fish/config.fish`) that sources the file. `ctx rename` and `ctx remove` keep the file current. A client whose name is already a command (`ls`, `test`, an installed program) gets no alias, and setup says so. To turn shortcuts off, add `shortcuts=off` to `~/.ctx/config` and delete the block from your rc file.
+
 ### Clone-only profile (add the rest later)
 
 If you only need **`ctx clone`** to rewrite `git@github.com:…` → `git@github-<profile>:…`:
@@ -481,6 +483,7 @@ Secrets are exported into your shell session by `ctx use` (through the `ctx` she
 | `ctx doctor` | **Whole machine:** required tools on `PATH`, mise/ctx shell hooks, SSH `Include` for `ctx_config`, quick sanity on every profile’s paths (no per-host `ssh -T`) |
 | `ctx edit <name>` | Open profile config in `$EDITOR` |
 | `ctx remove <name>` | Delete profile + stored secrets |
+| `ctx rename <name> <new>` | Rename a profile everywhere it is used (see below) |
 | `ctx undo` | Restore last backup |
 | `ctx install-hook [rc]` | Install mise + ctx hooks into shell rc |
 | `ctx upgrade` | Update `ctx` binary + libs in place — leaves `~/.ctx` profiles and client dirs alone (no full installer pass) |
@@ -490,6 +493,8 @@ Secrets are exported into your shell session by `ctx use` (through the `ctx` she
 | `ctx guard [status\|install\|uninstall]` | Block commits and pushes made with the wrong profile identity (see **Git guard** below) |
 | `ctx completion <zsh\|bash\|fish>` | Print shell completion script |
 | `ctx version` | Print version |
+
+**Renaming a profile.** `ctx rename acme acme-corp` lists every change, then asks once before applying them. It renames the profile and its Git identity file and updates the `~/.gitconfig` include, the adopted checkouts, and the SSH host (`github-acme` becomes `github-acme-corp`). It moves the stored secrets, the MCP and knowledge folders, and the secret lookups in the workspace's `mise.toml`. It also updates the active profile and your shortcuts. Under the workspace and adopted checkouts, it also rewrites Git remotes that use `git@github-acme:` and the ctx entries in `.mcp.json` / `.codex/config.toml`. Files it edits in place are backed up first under `~/.ctx/backups`. Repository `.ctx` files that name the old profile may be committed, so `ctx rename` lists them instead of editing them. `--dry-run` shows the plan without changing anything.
 
 **doctor vs verify:** run **`ctx doctor`** after install or when something feels “broken globally” (missing tools, hooks, SSH include). Run **`ctx verify`** (optional profile name) when Git/SSH/`gh` misbehave for **that client** — it performs a live GitHub SSH auth check for `github-<profile>`.
 

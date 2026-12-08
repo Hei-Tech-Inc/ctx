@@ -1348,4 +1348,5 @@ _write_all() {
     fi
   fi
   [[ "$_wfail" == 0 ]] || exit 1
+  ctx_shortcuts_after_setup "$profile"
 }
