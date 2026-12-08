@@ -234,6 +234,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(args) > 1 && args[1] == "install" {
 			return runMCPInstall(args[2:], stdout, stderr)
 		}
+		if len(args) > 1 && (args[1] == "config" || args[1] == "launch") {
+			return externalMCP(args[1:], stdout, stderr)
+		}
 		return runMCP(args[1:], stderr)
 	default:
 		fmt.Fprintf(stderr, "ctx-core: unknown command %q\n%s", args[0], usage)
@@ -241,7 +244,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const mcpUsage = "usage: ctx-core mcp [--profile NAME] | mcp install <claude|cursor>\n"
+const mcpUsage = "usage: ctx-core mcp [--profile NAME] | mcp install <claude|cursor> | mcp config <claude|codex> PROFILE | mcp launch PROFILE SERVER\n"
 
 // runMCP serves MCP over stdin/stdout until the client disconnects.
 func runMCP(args []string, stderr io.Writer) int {
@@ -272,17 +275,20 @@ func runMCP(args []string, stderr io.Writer) int {
 	return 0
 }
 
-const knowledgeUsage = "usage: ctx-core knowledge init [profile]\n"
+const knowledgeUsage = "usage: ctx knowledge init [profile] | remember PROFILE SOURCE NOTE | recall PROFILE [QUERY] | forget PROFILE ID | suggestions PROFILE [on|off]\n"
 
 func runKnowledge(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "init" || len(args) > 2 {
+	if len(args) > 0 && args[0] != "init" {
+		return runMemory(args, stdout, stderr)
+	}
+	if len(args) == 0 || len(args) > 2 {
 		fmt.Fprint(stderr, knowledgeUsage)
 		return 2
 	}
 	name := ""
 	if len(args) == 2 {
 		name = args[1]
-		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+		if !validKnowledgeProfile(name) {
 			fmt.Fprintf(stderr, "ctx-core: invalid profile name %q\n", name)
 			return 1
 		}

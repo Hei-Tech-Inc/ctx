@@ -362,6 +362,50 @@ Then start the agent inside the client's folder and ask: "log in to preprod", "r
 - **Secrets are never shown.** Every value in the profile's `SECRET_KEYS` and every key named in a cluster's `login.secrets` is replaced with `<redacted>` in tool output, errors and the activity log. Kubernetes Secret `data` and `stringData` values are always `<redacted>`, and `describe_service` shows Secret references by name and key only.
 - Calls are recorded in `~/.ctx/knowledge/<profile>/activity.jsonl`; full log exports go to `exports/` in the same folder.
 
+### Client memory
+
+Save a short lesson for use across a client's repositories. Give it a source you will recognize later. In a session connected to **ctx's own MCP server**, ask “Remember for HBTL that payment timeout investigations start at the gateway.” The review form shows the client, source and lesson. Edit the lesson and accept to save, or dismiss it. Ask “What do we remember about timeouts?” to search by text. Recall includes the client, date, source and note ID. Forgetting a note through MCP asks for confirmation.
+
+The same operations are available directly from the CLI:
+
+```bash
+ctx knowledge remember hbtl "Payments runbook" "Start payment timeout investigations at the gateway."
+ctx knowledge recall hbtl timeout
+ctx knowledge forget hbtl "$note_id"   # use the ID printed by recall
+ctx knowledge suggestions hbtl           # show current setting
+ctx knowledge suggestions hbtl on
+ctx knowledge suggestions hbtl off
+```
+
+Suggestions are off by default. Enabling them tells the agent via `client_context` that it may propose one reusable lesson after a successful task. The agent initiates the proposal and you approve each save. Direct CLI commands act immediately. Use short observations with identifiers replaced by placeholders. The existing redactor filters known secret values; review the text for other sensitive material. Memory tools omit their input arguments from ctx's activity log. Host chat history has its own retention settings.
+
+Notes are private Markdown files under `~/.ctx/knowledge/<profile>/memories/`. Repeating the same source and text keeps the original note. Client knowledge survives profile removal. Use forget before offboarding to delete individual notes. Notes serve as reference material and have no role in permission checks or credential selection.
+
+### Third-party MCP servers for individual clients
+
+Keep one local stdio server definition per tool and client. You can have an `ado` server for Acme and another `ado` for Contoso, open both projects at once, and give each process a different organization, credential and login cache.
+
+1. Create a ctx profile with a workspace for each client, or adopt its existing checkout. Install the server executable you intend to trust. For Acme, create `~/.ctx/mcp/acme/servers.toml` (under `$CTX_DIR/mcp` if customized). The following example uses Microsoft's local Azure DevOps server. Substitute its installed absolute executable path and your organization.
+
+   ```toml
+   [servers.ado]
+   command = "/opt/homebrew/bin/mcp-server-azuredevops"
+   args = ["acme-org", "--authentication", "pat"]
+
+   [servers.ado.secrets]
+   PERSONAL_ACCESS_TOKEN = "ADO_AUTH"
+   ```
+
+2. In your own terminal, run `ctx secret set acme ADO_AUTH` and enter the server's required credential at the hidden prompt. The Microsoft server's PAT mode expects base64-encoded `email:pat`. Use an organization-scoped identity with the permissions the agent needs. ctx rejects a manifest that references a key on the profile's shell-exported `SECRET_KEYS` list. Use a dedicated MCP key and start the agent from a clean environment. [Azure DevOps server authentication](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md#authentication)
+
+3. From the client project, run `ctx mcp config claude acme` or `ctx mcp config codex acme`. Merge the printed entries into that project's `.mcp.json` (Claude Code) or trusted `.codex/config.toml` (Codex). These commands only print configuration and can run before storing credentials. Each entry contains the local ctx executable path, profile and server name, plus the ctx directory when customized. Configure a non-default secret provider with `ctx config secret-provider` so it persists across host sessions. Disable any previous user-wide registrations of those tools. Open a fresh session in the project and verify the organization or account with a read-only tool. Repeat for Contoso with its own manifest and secret.
+
+Add `[servers.aws]` or `[servers.azure]` in the same file for your installed servers. Put public selectors in a server's `env` table (e.g. `AWS_PROFILE = "acme-readonly"`), argv in `args`, and environment-name to ctx-secret-key mappings in `secrets`. Supply the credentials/configuration required by that server's authentication mode. A subscription ID or AWS profile name alone grants no access. Keep commands, arguments and `env` values free of secrets. Hosted HTTP/OAuth servers use the host application's connection settings.
+
+**What the launcher enforces.** `ctx mcp launch acme ado` checks the physical working directory against ctx workspace paths and adopted repositories before reading a secret. A repo's `.ctx` file and the globally active profile cannot select another client's credentials. The server receives its declared settings, declared secrets, a minimal `PATH` (executable directory, `/usr/bin`, `/bin`), and a private `HOME` and working directory at `~/.ctx/mcp/acme/homes/ado`. Configure any file-based AWS profile or Azure CLI login cache for that home. A missing secret stops startup. Edits take effect when the host reconnects the server.
+
+**What the AI can access.** Credential injection keeps the raw value out of host configuration and chat. The server itself has that credential and controls its tool output and stderr. An agent with unrestricted shell access as your OS user may also read your files or call `ctx secret get`. Use an OS account or sandbox that denies those paths and secret-store access if that separation is required. Before offboarding, stop the sessions, revoke provider access, and use `ctx secret delete` for MCP-only keys. Confirmed `ctx remove` removes that profile's MCP manifest and server homes.
+
 ### Secrets (Keychain or `~/.ctx/secrets`)
 
 | Command | Description |

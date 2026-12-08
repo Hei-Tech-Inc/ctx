@@ -31,6 +31,8 @@ Update this file when an item ships (check the box, link PR or commit).
 | B6 | **`ctx run` / `ctx env` / `ctx agent-rules`** for AI agents and scripts | M | [x] | `test_ctx_run_env_agent_rules` |
 | B7 | **Per-profile commit signing** (SSH / GPG) | S | [x] | `test_setup_commit_signing`: real signed commit in `WORK_DIR` |
 | B8 | **`ctx mcp` ops agent** (Go `ctx-core`, MCP server, knowledge store, confirmed change tools) | L | [x] | `go test ./...`; `test_install_builds_ctx_core`, `test_doctor_reports_ctx_core`; manual acceptance on a real cluster |
+| B9 | Per-client external stdio MCP servers for Claude Code and Codex | M | [x] | [Concurrent client sessions, workspace checks and secret handling](../../cmd/ctx/external_mcp_test.go) |
+| B10 | Per-client lessons with editable review and opt-in memory suggestions | M | [x] | [MCP review, recall and deletion](../../internal/mcpserver/memory_test.go) |
 
 ## Phase C — Documentation & contributor experience
 

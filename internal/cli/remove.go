@@ -23,7 +23,7 @@ func Remove(t tui.Term, args []string) int {
 	if name == "" {
 		return u.die("Usage: ctx remove <profile>")
 	}
-	if !profileExists(name) {
+	if filepath.Base(name) != name || name == "." || name == ".." || !profileExists(name) {
 		return u.die("Profile '" + name + "' not found.")
 	}
 	p, err := profile.Load(profile.Dir(), name)
@@ -36,7 +36,7 @@ func Remove(t tui.Term, args []string) int {
 	u.say("  Dir    : " + orDash(p.WorkDir))
 	u.say("  GitHub : " + orDash(p.GithubUser))
 	u.say("")
-	u.warn("This removes the profile config, git identity file, SSH host block, and stored secrets.")
+	u.warn("This removes the profile config, git identity file, SSH host block, stored secrets, and MCP server configuration and caches.")
 	u.warn("Your code, SSH key files, and mise.toml are NOT deleted.")
 	u.say("")
 
@@ -58,6 +58,10 @@ func Remove(t tui.Term, args []string) int {
 		u.success("Profile secrets removed")
 	}
 	_ = os.RemoveAll(filepath.Dir(profile.Dir()) + "/secrets/" + name)
+
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(profile.Dir()), "mcp", name)); err != nil {
+		return u.die(err.Error())
+	}
 
 	// SSH host block from ctx_config (not from ~/.ssh/config).
 	_ = sshRemoveHost("github-" + name)
