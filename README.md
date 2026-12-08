@@ -483,6 +483,7 @@ Secrets are exported into your shell session by `ctx use` (through the `ctx` she
 | `ctx doctor` | **Whole machine:** required tools on `PATH`, mise/ctx shell hooks, SSH `Include` for `ctx_config`, quick sanity on every profile’s paths (no per-host `ssh -T`) |
 | `ctx edit <name>` | Open profile config in `$EDITOR` |
 | `ctx remove <name>` | Delete profile + stored secrets |
+| `ctx rename <name> <new>` | Rename a profile everywhere it is used (see below) |
 | `ctx undo` | Restore last backup |
 | `ctx install-hook [rc]` | Install mise + ctx hooks into shell rc |
 | `ctx upgrade` | Update `ctx` binary + libs in place — leaves `~/.ctx` profiles and client dirs alone (no full installer pass) |
@@ -492,6 +493,8 @@ Secrets are exported into your shell session by `ctx use` (through the `ctx` she
 | `ctx guard [status\|install\|uninstall]` | Block commits and pushes made with the wrong profile identity (see **Git guard** below) |
 | `ctx completion <zsh\|bash\|fish>` | Print shell completion script |
 | `ctx version` | Print version |
+
+**Renaming a profile.** `ctx rename acme acme-corp` lists every change, then asks once before applying them. It renames the profile and its Git identity file and updates the `~/.gitconfig` include, the adopted checkouts, and the SSH host (`github-acme` becomes `github-acme-corp`). It moves the stored secrets, the MCP and knowledge folders, and the secret lookups in the workspace's `mise.toml`. It also updates the active profile and your shortcuts. Under the workspace and adopted checkouts, it also rewrites Git remotes that use `git@github-acme:` and the ctx entries in `.mcp.json` / `.codex/config.toml`. Files it edits in place are backed up first under `~/.ctx/backups`. Repository `.ctx` files that name the old profile may be committed, so `ctx rename` lists them instead of editing them. `--dry-run` shows the plan without changing anything.
 
 **doctor vs verify:** run **`ctx doctor`** after install or when something feels “broken globally” (missing tools, hooks, SSH include). Run **`ctx verify`** (optional profile name) when Git/SSH/`gh` misbehave for **that client** — it performs a live GitHub SSH auth check for `github-<profile>`.
 

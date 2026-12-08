@@ -666,6 +666,226 @@ cmd_remove() {
   echo ""
 }
 
+# ─── rename ───────────────────────────────────────────────────────────────────
+# Folders that may hold repositories using profile OLD: its workspace and the
+# checkouts adopted for it. One per line, deduplicated.
+_ctx_rename_roots() {
+  local old="$1" wd="$2" file="$CTX_DIR/projects/$1.gitconfig" key root
+  {
+    [[ -n "$wd" && -d "$wd" ]] && printf '%s\n' "$wd"
+    if [[ -f "$file" ]]; then
+      git config --file "$file" --no-includes --name-only --get-regexp '^includeif\.gitdir:.*\.path$' 2>/dev/null |
+        while IFS= read -r key; do
+          root=${key#includeif.gitdir:}; root=${root%/.git.path}
+          [[ -d "$root" ]] && printf '%s\n' "$root"
+        done
+    fi
+  } | LC_ALL=C sort -u
+}
+
+# Under the roots on stdin: repositories (kind repo), MCP project configs (mcp)
+# and .ctx hint files (hint). Prints "kind<TAB>path", deduplicated.
+_ctx_rename_scan() {
+  local root p
+  while IFS= read -r root; do
+    find "$root" \( -name node_modules -o -name .cache \) -prune -o -name .git -prune -print -o \
+      -type f \( -name .mcp.json -o -name .ctx -o -path '*/.codex/config.toml' \) -print 2>/dev/null
+  done | while IFS= read -r p; do
+    case "$p" in
+      */.git) printf 'repo\t%s\n' "${p%/.git}" ;;
+      */.ctx) printf 'hint\t%s\n' "$p" ;;
+      *) printf 'mcp\t%s\n' "$p" ;;
+    esac
+  done | LC_ALL=C sort -u
+}
+
+# A remote URL that uses SSH host github-OLD, rewritten for NEW; else nothing.
+_ctx_rename_url() {
+  local url="$1" old="$2" new="$3"
+  case "$url" in
+    "git@github-$old:"*) printf '%s\n' "git@github-$new:${url#"git@github-$old:"}" ;;
+    "ssh://git@github-$old/"*) printf '%s\n' "ssh://git@github-$new/${url#"ssh://git@github-$old/"}" ;;
+  esac
+}
+
+# Replace the exact line FROM with TO in FILE, keeping its mode and symlink.
+_ctx_rename_line() {
+  local file="$1" from="$2" to="$3" tmp rc=0
+  [[ -f "$file" ]] && grep -qxF "$from" "$file" || return 0
+  tmp=$(mktemp) || return 1
+  FROM="$from" TO="$to" awk '$0 == ENVIRON["FROM"] { print ENVIRON["TO"]; next } { print }' "$file" >"$tmp" &&
+    cat "$tmp" >"$file" || rc=1
+  rm -f -- "${tmp:?}"
+  return $rc
+}
+
+cmd_rename() {
+  local old="${1:-}" new="${2:-}"
+  [[ -n "$old" && -n "$new" && $# -le 2 ]] || die "Usage: ctx rename <profile> <new-name>"
+  [[ "$old" != */* && "$old" != "." && "$old" != ".." ]] && profile_exists "$old" || die "Profile '$old' not found."
+  [[ "$new" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "Use lowercase letters, digits, - and _ for the new name (e.g. acme-corp)."
+  [[ "$new" != "$old" ]] || die "'$old' already has that name."
+  profile_exists "$new" && die "Profile '$new' already exists."
+
+  local id_old="$HOME/.config/git/ctx-$old" id_new="$HOME/.config/git/ctx-$new"
+  local pf_old="$CTX_DIR/projects/$old.gitconfig" pf_new="$CTX_DIR/projects/$new.gitconfig"
+  local dir taken=""
+  [[ -e "$id_new" ]] && taken+=" $id_new"
+  [[ -e "$pf_new" ]] && taken+=" $pf_new"
+  for dir in mcp knowledge; do [[ -e "$CTX_DIR/$dir/$new" ]] && taken+=" $CTX_DIR/$dir/$new"; done
+  grep -qx "Host github-$new" "$CTX_SSH_CONFIG" 2>/dev/null && taken+=" $CTX_SSH_CONFIG (Host github-$new)"
+  [[ -n "$(keychain_list_keys "$new" 2>/dev/null)" ]] && taken+=" (secrets stored for '$new')"
+  [[ -z "$taken" ]] || die "'$new' is still in use by:$taken. Remove those first, or pick another name."
+
+  load_profile "$old"
+  local wd="${WORK_DIR:-}" keys listed
+  wd="${wd/#\~/$HOME}"; [[ "$wd" == / ]] || wd="${wd%/}"
+  listed="$(keychain_list_keys "$old")" || { warn "Could not list stored secrets; moving only SECRET_KEYS."; listed=""; }
+  # shellcheck disable=SC2086 # both are whitespace-separated key lists
+  keys="$(printf '%s\n' $listed ${SECRET_KEYS:-} | awk 'NF && !seen[$0]++')"
+
+  local -a repos=() remotes=() mcps=() hints=()
+  local kind path key url to r
+  while IFS=$'\t' read -r kind path; do
+    case "$kind" in
+      repo) repos+=("$path") ;;
+      mcp) grep -qF "\"$old\"" "$path" && grep -qF '"launch"' "$path" && mcps+=("$path") ;;
+      hint) grep -qE "^profile=[[:space:]]*${old}[[:space:]]*"$'\r'"?\$" "$path" && hints+=("$path") ;;
+    esac
+  done < <(_ctx_rename_roots "$old" "$wd" | _ctx_rename_scan)
+  for path in ${repos[@]+"${repos[@]}"}; do
+    while IFS=' ' read -r key url; do
+      to="$(_ctx_rename_url "$url" "$old" "$new")"
+      [[ -n "$to" ]] && remotes+=("$path"$'\t'"$key"$'\t'"$url"$'\t'"$to")
+    done < <(git -C "$path" config --local --get-regexp '^remote\..*\.(url|pushurl)$' 2>/dev/null)
+  done
+  local mise="" ssh_host=false active=false
+  [[ -n "$wd" && -f "$wd/mise.toml" ]] && grep -qE "(ctx-|ctx/|secrets/|profiles/)${old}[-/.]|environment for: $old\$" "$wd/mise.toml" && mise="$wd/mise.toml"
+  grep -qx "Host github-$old" "$CTX_SSH_CONFIG" 2>/dev/null && ssh_host=true
+  [[ "$(active_profile)" == "$old" ]] && active=true
+
+  bold "\n  Rename profile: $old → $new\n"
+  echo "  Profile       $CTX_PROFILES_DIR/$old.conf → $new.conf"
+  [[ -f "$id_old" ]] && echo "  Git identity  $id_old → ctx-$new (and its ~/.gitconfig include)"
+  [[ -f "$pf_old" ]] && echo "  Checkouts     $pf_old → $new.gitconfig"
+  $ssh_host && echo "  SSH host      github-$old → github-$new in $CTX_SSH_CONFIG"
+  [[ -n "$keys" ]] && echo "  Secrets       $(printf '%s' "$keys" | tr '\n' ' ')"
+  for dir in mcp knowledge; do [[ -d "$CTX_DIR/$dir/$old" ]] && echo "  Folder        $CTX_DIR/$dir/$old → $new"; done
+  [[ -n "$mise" ]] && echo "  mise.toml     $mise (secret lookups)"
+  for r in ${remotes[@]+"${remotes[@]}"}; do
+    IFS=$'\t' read -r path key url to <<<"$r"
+    echo "  Git remote    $path: $url → $to"
+  done
+  for path in ${mcps[@]+"${mcps[@]}"}; do echo "  MCP config    $path"; done
+  $active && echo "  Active profile"
+  if [[ ${#hints[@]} -gt 0 ]]; then
+    echo ""
+    warn "These .ctx files name '$old' and are not changed (they may be committed); update them yourself:"
+    for path in "${hints[@]}"; do echo "    $path"; done
+  fi
+  echo ""
+  if [[ "${CTX_DRY_RUN:-0}" == 1 ]]; then
+    dim "  [dry-run] nothing changed"
+    return 0
+  fi
+  ask_yn "Rename '$old' to '$new'?" "n" || die "Aborted."
+
+  # 1. Copy secrets first: a failure here leaves everything as it was.
+  local k v
+  local -a moved=()
+  while IFS= read -r k; do
+    [[ -n "$k" ]] || continue
+    v="$(keychain_get "$old" "$k")"
+    if [[ -z "$v" ]]; then warn "Secret $k of $old is empty or unreadable; not copied."; continue; fi
+    if ! keychain_set "$new" "$k" "$v" || [[ "$(keychain_get "$new" "$k")" != "$v" ]]; then
+      for k in ${moved[@]+"${moved[@]}"}; do keychain_delete "$new" "$k"; done
+      die "Could not store secret $k for '$new'; nothing was renamed."
+    fi
+    moved+=("$k")
+  done <<<"$keys"
+
+  # 2. Back up every file edited in place.
+  for path in "$CTX_PROFILES_DIR/$old.conf" "$id_old" "$HOME/.gitconfig" "$CTX_SSH_CONFIG" "$pf_old" "$mise"; do
+    [[ -n "$path" ]] || continue
+    backup_file "$path" || die "Could not back up $path; nothing was renamed."
+  done
+
+  # 3. Profile, Git identity and its includes.
+  { sed -e "s|^# ctx profile: $old\$|# ctx profile: $new|" "$CTX_PROFILES_DIR/$old.conf" | grep -v '^PROFILE_NAME='
+    printf 'PROFILE_NAME=%q\n' "$new"; } >"$CTX_PROFILES_DIR/$new.conf" || die "Could not write $CTX_PROFILES_DIR/$new.conf"
+  chmod 600 "$CTX_PROFILES_DIR/$new.conf"
+  rm -f -- "${CTX_PROFILES_DIR:?}/${old:?}.conf"
+  if [[ -f "$id_old" ]]; then
+    mv "$id_old" "$id_new" || die "Could not move $id_old"
+    git config --file "$id_new" --rename-section "url.git@github-$old:" "url.git@github-$new:" 2>/dev/null || true
+  fi
+  _ctx_rename_line "$HOME/.gitconfig" "  path = $id_old" "  path = $id_new" || error "Could not update $HOME/.gitconfig"
+  if [[ -f "$pf_old" ]]; then
+    mv "$pf_old" "$pf_new" || die "Could not move $pf_old"
+    while IFS= read -r key; do
+      if [[ "$(git config --file "$pf_new" --no-includes --get "$key")" == "$id_old" ]]; then
+        git config --file "$pf_new" --replace-all "$key" "$id_new" || error "Could not update $pf_new"
+      fi
+    done < <(git config --file "$pf_new" --no-includes --name-only --get-regexp '^includeif\.gitdir:.*\.path$' 2>/dev/null)
+    if git config --global --fixed-value --get-all include.path "$pf_old" >/dev/null 2>&1; then
+      git config --global --fixed-value --replace-all include.path "$pf_new" "$pf_old" || error "Could not update include.path in $HOME/.gitconfig"
+    fi
+  fi
+  success "Profile and Git identity renamed"
+
+  # 4. SSH host, ctx folders, mise.toml.
+  if $ssh_host; then
+    if _ctx_rename_line "$CTX_SSH_CONFIG" "Host github-$old" "Host github-$new"; then
+      success "SSH host is now github-$new"
+    else
+      error "Could not update $CTX_SSH_CONFIG"
+    fi
+  fi
+  for dir in mcp knowledge; do
+    if [[ -d "$CTX_DIR/$dir/$old" ]]; then mv "$CTX_DIR/$dir/$old" "$CTX_DIR/$dir/$new" || error "Could not move $CTX_DIR/$dir/$old"; fi
+  done
+  if [[ -n "$mise" ]]; then
+    local tmp
+    tmp=$(mktemp) || die "Cannot create a temporary file"
+    if sed -e "s|\"ctx-$old-|\"ctx-$new-|g" -e "s|\"ctx/$old/|\"ctx/$new/|g" -e "s|/secrets/$old/|/secrets/$new/|g" \
+        -e "s|profiles/$old\\.conf|profiles/$new.conf|g" -e "s|environment for: $old\$|environment for: $new|" "$mise" >"$tmp" &&
+        cat "$tmp" >"$mise"; then
+      success "mise.toml updated"
+      if has mise; then mise trust "$mise" >/dev/null 2>&1 || true; fi
+    else
+      error "Could not update $mise"
+    fi
+    rm -f -- "${tmp:?}"
+  fi
+
+  # 5. Repositories and editor configs that use the old name.
+  for r in ${remotes[@]+"${remotes[@]}"}; do
+    IFS=$'\t' read -r path key url to <<<"$r"
+    git -C "$path" config --local --fixed-value --replace-all "$key" "$to" "$url" || error "Could not update $key in $path"
+  done
+  [[ ${#remotes[@]} -gt 0 ]] && success "Git remotes updated (${#remotes[@]})"
+  if [[ ${#mcps[@]} -gt 0 ]]; then
+    local core
+    if core="$(_ctx_core_bin)"; then
+      "$core" mcp retarget "$old" "$new" "${mcps[@]}" || error "Could not update every MCP config"
+    else
+      warn "ctx-core not found; in each of these, change \"$old\" to \"$new\" in the ctx launch entries:"
+      for path in "${mcps[@]}"; do echo "    $path"; done
+    fi
+  fi
+
+  # 6. Active profile, old secrets, shortcuts.
+  if $active; then _ctx_config_upsert_line active "$new"; fi
+  for k in ${moved[@]+"${moved[@]}"}; do keychain_delete "$old" "$k"; done
+  rm -rf -- "${CTX_DIR:?}/secrets/${old:?}" 2>/dev/null || true
+  [[ ${#moved[@]} -gt 0 ]] && success "Secrets moved (${#moved[@]})"
+  ctx_shortcuts_refresh
+  log "Renamed profile $old to $new"
+  success "Profile '$old' is now '$new'."
+  if $active; then info "Open a new terminal, or run: ctx use $new"; fi
+  echo ""
+}
+
 # ─── secret ───────────────────────────────────────────────────────────────────
 cmd_secret() {
   local subcmd="${1:-}" profile="${2:-}" key="${3:-}"

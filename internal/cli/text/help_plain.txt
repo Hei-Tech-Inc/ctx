@@ -38,6 +38,7 @@
   verify [name]         One profile: live ssh -T, gh match, paths, email
   edit   <name>         Open profile config in $EDITOR
   remove <name>         Delete profile + stored secrets (rm, del)
+  rename <name> <new>   Rename a profile (config, Git, SSH, secrets, repos)
   undo                  Restore last backup
   install-hook [rc]     Install mise + ctx hooks into shell rc
   upgrade [--check]     Re-run installer, or compare to latest on main

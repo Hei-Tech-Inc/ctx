@@ -235,7 +235,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(args) > 1 && args[1] == "install" {
 			return runMCPInstall(args[2:], stdout, stderr)
 		}
-		if len(args) > 1 && slices.Contains([]string{"catalog", "enable", "disable", "list", "connect", "config", "launch"}, args[1]) {
+		if len(args) > 1 && slices.Contains([]string{"catalog", "enable", "disable", "list", "connect", "config", "launch", "retarget"}, args[1]) {
 			return externalMCP(args[1:], stdout, stderr)
 		}
 		return runMCP(args[1:], stderr)
