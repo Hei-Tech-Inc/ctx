@@ -27,6 +27,11 @@ func (s *Scope) call(tool string, args any, fn func() (string, [][]string, error
 	text, argv, err := fn()
 	elapsed := s.now().Sub(start)
 
+	// Retain the event, but never retain memory contents or search terms in the audit log.
+	switch tool {
+	case "remember", "recall", "forget":
+		args = nil
+	}
 	entry := knowledge.ActivityEntry{
 		Time: start.UTC(), Tool: tool, Args: s.redactArgs(args), Argv: s.redactArgv(argv),
 		DurationMS: elapsed.Milliseconds(), Result: "ok",

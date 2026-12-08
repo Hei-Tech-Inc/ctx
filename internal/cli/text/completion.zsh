@@ -70,8 +70,8 @@ _ctx() {
         use|edit|offboard|remove|rm|del|verify) _describe 'profiles' profiles ;;
         env) local fl=('-p:Profile' '--profile:Profile' '--secrets:Include secrets' '--fish:Fish syntax'); _describe 'env flags' fl ;;
         run) local fl=('-p:Profile' '--profile:Profile'); _describe 'run flags' fl ;;
-        mcp) local sub=('install:Register with Claude Code or Cursor' '--profile:Serve one profile'); _describe 'mcp options' sub ;;
-        knowledge) local sub=('init'); _describe 'subcommands' sub ;;
+        mcp) local sub=('install:Register with Claude Code or Cursor' 'config:Print external server config' 'launch:Serve one external server' '--profile:Serve one profile'); _describe 'mcp options' sub ;;
+        knowledge) local sub=('init' 'remember' 'recall' 'forget' 'suggestions'); _describe 'subcommands' sub ;;
         agent-rules) local sub=('--write:Write to a file'); _describe 'agent-rules flags' sub ;;
         setup|import|add) _describe 'setup options' setup_flags ;;
         help) _describe 'help topics' help_topics ;;
@@ -105,11 +105,13 @@ _ctx() {
         env|run) case ${words[3]} in -p|--profile) _describe 'profiles' profiles ;; esac ;;
         mcp)
           case ${words[3]} in
+            config) local tg=('claude' 'codex'); _describe 'targets' tg ;;
+            launch) _describe 'profiles' profiles ;;
             install) local tg=('claude' 'cursor'); _describe 'targets' tg ;;
             --profile) _describe 'profiles' profiles ;;
           esac
           ;;
-        knowledge) [[ ${words[3]} == init ]] && _describe 'profiles' profiles ;;
+        knowledge) _describe 'profiles' profiles ;;
         agent-rules) [[ ${words[3]} == --write ]] && _files ;;
       esac
       ;;

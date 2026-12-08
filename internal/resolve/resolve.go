@@ -170,3 +170,37 @@ func adoptedPath(pwd, profilesDir string, names []string) (string, string) {
 	}
 	return "", ""
 }
+
+// WorkspaceOwner resolves only owner-configured workspace paths and adopted
+// checkouts. A checkout's .ctx file cannot authorize access to MCP credentials.
+func WorkspaceOwner(pwd, profilesDir string) (string, error) {
+	dir, err := filepath.EvalSymlinks(pwd)
+	if err != nil {
+		return "", err
+	}
+	names, err := profile.List(profilesDir)
+	if err != nil {
+		return "", err
+	}
+	if name, _ := adoptedPath(dir, profilesDir, names); name != "" {
+		return name, nil
+	}
+	var owner, best string
+	for _, name := range names {
+		root := workDir(profilesDir, name)
+		if !filepath.IsAbs(root) {
+			continue
+		}
+		root, err = filepath.EvalSymlinks(root)
+		if err != nil || !under(dir, root) {
+			continue
+		}
+		switch {
+		case len(root) > len(best):
+			owner, best = name, root
+		case root == best:
+			owner = ""
+		}
+	}
+	return owner, nil
+}

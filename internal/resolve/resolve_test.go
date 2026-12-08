@@ -140,3 +140,37 @@ func TestPathMissingDir(t *testing.T) {
 		t.Fatal("want error for missing profiles dir")
 	}
 }
+
+func TestWorkspaceOwner(t *testing.T) {
+	td := realTemp(t)
+	profiles := filepath.Join(td, "profiles")
+	outer := filepath.Join(td, "work")
+	inner := filepath.Join(outer, "client")
+	outside := filepath.Join(td, "work-old")
+	mkdirs(t, filepath.Join(inner, ".git"), outside)
+	conf(t, profiles, "outer", outer)
+	conf(t, profiles, "inner", inner)
+	write(t, filepath.Join(inner, ".ctx"), "profile=outer\n")
+	link := filepath.Join(outer, "link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	check := func(path, want string) {
+		t.Helper()
+		got, err := WorkspaceOwner(path, profiles)
+		if err != nil || got != want {
+			t.Fatalf("WorkspaceOwner(%q) = %q, %v; want %q", path, got, err, want)
+		}
+	}
+	check(inner, "inner")
+	check(outer, "outer")
+	check(link, "")
+	check(outside, "")
+	conf(t, profiles, "duplicate", inner)
+	check(inner, "")
+
+	mkdirs(t, filepath.Join(outside, ".git"), filepath.Join(outside, "src"))
+	identity := filepath.Join(os.Getenv("HOME"), ".config", "git", "ctx-inner")
+	write(t, filepath.Join(td, "projects", "inner.gitconfig"), fmt.Sprintf("[includeIf \"gitdir:%s/.git\"]\npath = %q\n", outside, identity))
+	check(filepath.Join(outside, "src"), "inner")
+}

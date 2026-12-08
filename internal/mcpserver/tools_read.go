@@ -320,6 +320,11 @@ func (sc *Scope) contextText() string {
 		return b.String()
 	}
 	st := sc.Store
+	if knowledge.SuggestsMemory(st.Root) {
+		b.WriteString("Memory suggestions: on (you may propose one reusable lesson after a successful task).\n")
+	} else {
+		b.WriteString("Memory suggestions: off (remember only on explicit request).\n")
+	}
 
 	b.WriteString("\nEnvironments:\n")
 	if len(st.Envs) == 0 {

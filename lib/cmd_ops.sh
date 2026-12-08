@@ -616,6 +616,7 @@ cmd_list() {
 cmd_remove() {
   local name="${1:-}"
   [[ -z "$name" ]] && die "Usage: ctx remove <profile>"
+  [[ "$name" != */* && "$name" != "." && "$name" != ".." ]] || die "Profile '$name' not found."
   profile_exists "$name" || die "Profile '$name' not found."
 
   load_profile "$name"
@@ -625,7 +626,7 @@ cmd_remove() {
   echo "  Dir    : ${WORK_DIR:-—}"
   echo "  GitHub : ${GITHUB_USER:-—}"
   echo ""
-  warn "This removes the profile config, git identity file, SSH host block, and stored secrets."
+  warn "This removes the profile config, git identity file, SSH host block, stored secrets, and MCP server configuration and caches."
   warn "Your code, SSH key files, and mise.toml are NOT deleted."
   echo ""
 
@@ -639,6 +640,8 @@ cmd_remove() {
     success "Profile secrets removed"
   fi
   rm -rf "${CTX_DIR}/secrets/${name}" 2>/dev/null || true
+
+  rm -rf "${CTX_DIR}/mcp/${name}" || return 1
 
   # SSH host block from ctx_config (not from ~/.ssh/config)
   ctx_ssh_remove_host "github-${name}"

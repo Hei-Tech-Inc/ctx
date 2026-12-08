@@ -382,7 +382,7 @@ func TestChangeToolsAnnotatedDestructive(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{"restart": true, "network_test": true, "port_forward": true, "kubectl_change": true,
-		"save_recipe": true, "save_service": true, "save_script": true}
+		"save_recipe": true, "save_service": true, "save_script": true, "remember": true, "forget": true}
 	for _, tool := range res.Tools {
 		if !want[tool.Name] {
 			continue

@@ -43,7 +43,7 @@ func legacyProtocolVersions() []string {
 }
 
 const instructions = "ctx gives scoped access to one client's Kubernetes environments and runbooks. " +
-	"Call client_context first to see the client, its environments, services and recipes."
+	"Call client_context first to see the client, its environments, services and recipes. Use recall for relevant client lessons. Save only on explicit request unless client_context enables suggestions."
 
 type server struct {
 	deps Deps
@@ -86,6 +86,7 @@ func newServer(d Deps, opts Options) (*server, *mcp.Server) {
 	s.srv = srv
 	s.addReadTools(srv)
 	s.addChangeTools(srv)
+	s.addMemoryTools(srv)
 	srv.AddReceivingMiddleware(s.gate())
 	return s, srv
 }

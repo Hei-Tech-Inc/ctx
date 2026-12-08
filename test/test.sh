@@ -2025,6 +2025,7 @@ test_remove_only_own_include() {
     printf 'secret_provider=file\n' >"$CTX_DIR/config"
     local n
     for n in acme acme-old; do
+      mkdir -p "$CTX_DIR/mcp/$n/homes/ado"
       printf 'PROFILE_NAME=%s\nGIT_NAME=Dev\nGIT_EMAIL=d@p.com\n' "$n" >"$CTX_DIR/profiles/$n.conf"
       printf '[user]\n\tname = Dev\n' >"$HOME/.config/git/ctx-$n"
     done
@@ -2032,6 +2033,7 @@ test_remove_only_own_include() {
       "$HOME" "$HOME" >"$HOME/.gitconfig"
     printf '\nHost github-acme\n  HostName github.com\n  User git\n  IdentityFile k\n  IdentitiesOnly yes\n\nHost github-acme-old\n  HostName github.com\n  User git\n  IdentityFile k2\n  IdentitiesOnly yes\n' >"$HOME/.ssh/ctx_config"
     printf 'y\n' | ctx --no-gum remove acme >/dev/null 2>&1 || { echo "remove failed"; exit 1; }
+    [[ ! -e "$CTX_DIR/mcp/acme" && -d "$CTX_DIR/mcp/acme-old/homes/ado" ]] || exit 1
     gc="$(cat "$HOME/.gitconfig")"
     grep -q 'ctx-acme-old' <<<"$gc" || { echo "acme-old include lost: $gc"; exit 1; }
     ! grep -q 'ctx-acme$' <<<"$gc" || { echo "acme path left: $gc"; exit 1; }

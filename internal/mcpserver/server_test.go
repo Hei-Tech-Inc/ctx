@@ -494,7 +494,7 @@ func TestToolsAnnotatedReadOnly(t *testing.T) {
 	}
 	want := map[string]bool{"client_context": true, "login": true, "logs": true, "trace": true,
 		"describe_service": true, "kubectl_read": true, "discover_services": true,
-		"search_knowledge": true, "get_recipe": true, "activity": true}
+		"search_knowledge": true, "get_recipe": true, "activity": true, "recall": true}
 	for _, tool := range res.Tools {
 		if changeTool[tool.Name] {
 			continue
@@ -514,7 +514,7 @@ func TestToolsAnnotatedReadOnly(t *testing.T) {
 }
 
 var changeTool = map[string]bool{"restart": true, "network_test": true, "port_forward": true,
-	"kubectl_change": true, "save_recipe": true, "save_service": true, "save_script": true}
+	"kubectl_change": true, "save_recipe": true, "save_service": true, "save_script": true, "remember": true, "forget": true}
 
 func TestTraceNeedsPattern(t *testing.T) {
 	f := newFixture(t, "")
@@ -572,8 +572,8 @@ func TestBrokenKnowledgeKeepsTools(t *testing.T) {
 	f.acme()
 	f.knowledge("acme", map[string]string{"services.yaml": "services:\n  foo: { kind: bogus }\n"})
 	cs := connect(t, f.deps(), Options{Profile: "acme"}, nil)
-	if names := toolNames(t, cs); len(names) != 10+len(changeTool) {
-		t.Errorf("tools/list = %v, want all %d", names, 10+len(changeTool))
+	if names := toolNames(t, cs); len(names) != 11+len(changeTool) {
+		t.Errorf("tools/list = %v, want all %d", names, 11+len(changeTool))
 	}
 }
 
