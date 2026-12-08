@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -234,7 +235,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(args) > 1 && args[1] == "install" {
 			return runMCPInstall(args[2:], stdout, stderr)
 		}
-		if len(args) > 1 && (args[1] == "config" || args[1] == "launch") {
+		if len(args) > 1 && slices.Contains([]string{"catalog", "enable", "disable", "list", "connect", "config", "launch"}, args[1]) {
 			return externalMCP(args[1:], stdout, stderr)
 		}
 		return runMCP(args[1:], stderr)
@@ -244,7 +245,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-const mcpUsage = "usage: ctx-core mcp [--profile NAME] | mcp install <claude|cursor> | mcp config <claude|codex> PROFILE | mcp launch PROFILE SERVER\n"
+const mcpUsage = "usage: ctx-core mcp [--profile NAME] | mcp install <claude|cursor> | mcp catalog | list | enable SERVER [TARGET] | disable SERVER | connect <claude|codex> | mcp config <claude|codex> [PROFILE] | mcp launch PROFILE SERVER\n"
 
 // runMCP serves MCP over stdin/stdout until the client disconnects.
 func runMCP(args []string, stderr io.Writer) int {

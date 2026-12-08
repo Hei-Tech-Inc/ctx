@@ -16,12 +16,13 @@ import (
 
 // setupFlags is what cmd_import's argument loop collects.
 type setupFlags struct {
-	config  string // --config FILE
-	batch   bool   // --config was given
-	autoYes bool   // -y / --yes
-	scope   string // --scope clone|full (default full)
-	extend  string // --extend NAME
-	help    bool   // -h / --help (Bash prints the help and exits 0)
+	config   string // --config FILE
+	batch    bool   // --config was given
+	autoYes  bool   // -y / --yes
+	fullOnly bool
+	scope    string // --scope clone|full (default full)
+	extend   string // --extend NAME
+	help     bool   // -h / --help (Bash prints the help and exits 0)
 }
 
 const setupUsage = "usage: ctx setup [--scope clone|full] [--extend NAME] [--config FILE] [-y|--yes]"
@@ -53,6 +54,7 @@ func parseSetup(args []string) (f setupFlags, dieMsg string) {
 			if next != "clone" && next != "full" {
 				return f, "setup: --scope must be clone or full"
 			}
+			f.fullOnly = next == "full"
 			f.scope = next
 			i++
 		case "--extend":
@@ -115,6 +117,19 @@ func SetupIn(t tui.Term, args []string) int {
 	}
 	if msg != "" {
 		return u.die(msg)
+	}
+	if len(args) == 0 && isTTYReader(t.In) && os.Getenv("CTX_DRY_RUN") != "1" {
+		handled, err := setupWorkspace(t)
+		if err != nil {
+			var exit *ExitError
+			if errors.As(err, &exit) {
+				return exit.Code
+			}
+			return wizardExit(t, u, err)
+		}
+		if handled {
+			return 0
+		}
 	}
 	_, _ = io.WriteString(u.out, tui.Header(t, "ctx v"+os.Getenv("CTX_VERSION")+" — Add a client profile"))
 	if !f.batch {
@@ -220,6 +235,7 @@ func wizardExit(t tui.Term, u ui, err error) int {
 // clone answer), then the shared tail.
 func setupWizard(t tui.Term, u ui, f setupFlags) int {
 	w := newWizard(t, u)
+	w.FullOnly = f.fullOnly && isTTYReader(t.In)
 	in := setup.Inputs{Scope: f.scope, AutoYes: f.autoYes}
 	run := w.Full
 	if f.extend != "" {

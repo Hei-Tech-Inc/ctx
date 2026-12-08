@@ -2844,6 +2844,10 @@ _ctx_organize_change() (
     mkdir "$lock" || die "Another organize change holds $lock. Retry after it finishes."
     trap 'rmdir "$lock"' EXIT
   fi
+  if [[ "${4:-}" == require-unowned ]]; then
+    existing=$(ctx_workspace_owner "$root") || return 1
+    [[ -z "$existing" ]] || die "Checkout ownership changed; run ctx setup again."
+  fi
   if [[ "$action" == forget ]]; then
     [[ -f "$file" && "$(git config --file "$file" --no-includes --get "$key")" == "$identity" ]] || die "No confirmed assignment to $name."
     if [[ "${CTX_DRY_RUN:-0}" == 1 ]]; then printf 'Would remove checkout rule from %s\n' "$file"; return 0; fi

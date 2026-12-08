@@ -28,7 +28,7 @@ const (
 func (w *Wizard) Full(in *Inputs) error {
 	w.Welcome()
 	w.Scan()
-	if in.Scope != "clone" {
+	if in.Scope != "clone" && !w.FullOnly {
 		pick, err := w.P.PickOne("What do you need for this profile?", []string{
 			"Clone helper only (GitHub SSH + ctx clone)",
 			"Full client profile (git, folder, cloud, secrets, …)",

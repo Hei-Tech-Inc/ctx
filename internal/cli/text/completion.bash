@@ -33,7 +33,7 @@ _ctx_comp() {
     use|edit|offboard|remove|rm|del|verify) COMPREPLY=($(compgen -W "$profiles" -- "$cur")) ;;
     env) COMPREPLY=($(compgen -W "-p --profile --secrets --fish" -- "$cur")) ;;
     run) COMPREPLY=($(compgen -W "-p --profile" -- "$cur")) ;;
-    mcp) COMPREPLY=($(compgen -W "install config launch --profile" -- "$cur")) ;;
+    mcp) COMPREPLY=($(compgen -W "install catalog enable list disable connect config launch --profile" -- "$cur")) ;;
     install) [[ "$w1" == mcp ]] && COMPREPLY=($(compgen -W "claude cursor" -- "$cur")) ;;
     knowledge) COMPREPLY=($(compgen -W "init remember recall forget suggestions" -- "$cur")) ;;
     init) [[ "$w1" == knowledge ]] && COMPREPLY=($(compgen -W "$profiles" -- "$cur")) ;;

@@ -253,12 +253,21 @@ func Write(in Inputs, u Out) error {
 	// 2. Git identity file (used by includeIf).
 	_ = os.MkdirAll(filepath.Join(home, ".config", "git"), 0o777)
 	id := home + "/.config/git/ctx-" + p
-	if f, err := os.OpenFile(id, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o666); err == nil {
-		f.Close()
+	f, err := os.OpenFile(id, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o666)
+	if err == nil {
+		err = f.Close()
 	}
-	_ = git(stdout, stderr, "config", "--file", id, "user.name", in.GitName)
+	if err == nil {
+		err = git(stdout, stderr, "config", "--file", id, "user.name", in.GitName)
+	}
+	if err == nil && SensibleEmail(in.GitEmail) {
+		err = git(stdout, stderr, "config", "--file", id, "user.email", in.GitEmail)
+	}
+	if err != nil {
+		couldNot(u, "write "+id, err)
+		return ErrWriteFailed
+	}
 	if SensibleEmail(in.GitEmail) {
-		_ = git(stdout, stderr, "config", "--file", id, "user.email", in.GitEmail)
 		u.Success("Git identity file: ~/.config/git/ctx-" + p)
 	} else {
 		u.Warn("Skipped git email in identity file (invalid): " + in.GitEmail)

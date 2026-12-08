@@ -27,7 +27,7 @@ func Help(t tui.Term) string {
 			"  ctx setup --help    ctx help setup   (this screen)",
 			"",
 			tui.Faint("Interactive"),
-			"  • 8 steps ending in a review table; nothing is written until you confirm.",
+			"  • In a client workspace, check Git identity or manage the client. In an unowned checkout, choose or create a client.",
 			"  • Ctrl+C cancels where supported.",
 			"",
 			tui.Faint("Flags"),
@@ -75,7 +75,7 @@ func Help(t tui.Term) string {
 		"           ctx setup --help    ctx help setup\n" +
 		"\n" +
 		title("Interactive") +
-		"  • 8 steps with a review; nothing is written until you confirm.\n" +
+		"  • In a client workspace, check Git identity or manage the client. In an unowned checkout, choose or create a client.\n" +
 		"\n" +
 		title("Flags") +
 		"  --scope clone|full   clone = SSH + ctx clone; extend later with --extend NAME\n" +

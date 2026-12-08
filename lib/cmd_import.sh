@@ -332,9 +332,99 @@ _ctx_setup_interactive_extend() {
   echo ""
 }
 
+# Return 3 when ordinary setup should continue into the full wizard.
+_ctx_setup_workspace() (
+  local here root owner conf name choice
+  local -a clients=()
+  here=$(pwd -P) || return 1
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || root=""
+  if [[ -n "$root" ]]; then
+    root=$(cd -- "$root" && pwd -P) || return 1
+    [[ "$here" == "$root" || "$here" == "$root/"* ]] || die "Git checkout is outside the open folder; review Git environment overrides"
+  fi
+  owner=$(ctx_workspace_owner "$here") || return 1
+  [[ -n "$owner$root" ]] || return 3
+  printf 'Open folder: %s\n' "$here"
+  if [[ -n "$root" ]]; then printf 'Checkout: %s\n' "$root"; fi
+  if [[ -n "$owner" ]]; then
+    _ctx_setup_identity "$owner"
+    choice=$(pick_one "What would you like to do?" "Done" "Connect Claude Code here" "Connect Codex here" "Edit client settings") || return $?
+    case "$choice" in
+      "Connect Claude Code here") _ctx_core_exec mcp connect claude ;;
+      "Connect Codex here") _ctx_core_exec mcp connect codex ;;
+      "Edit client settings") cmd_import --extend "$owner"; return $? ;;
+    esac
+    return 0
+  fi
+  if [[ ! -d "$root/.git" || -L "$root/.git" ]]; then
+    echo "Linked worktrees and submodules cannot be adopted. Use ctx setup --scope full to configure a workspace explicitly."
+    return 0
+  fi
+  for conf in "$CTX_PROFILES_DIR"/*.conf; do
+    [[ -f "$conf" ]] || continue
+    name=${conf##*/}; clients+=("${name%.conf}")
+  done
+  choice=$(pick_one "Which client owns this checkout?" ${clients[@]+"${clients[@]}"} "Create a client for this checkout" "Open the full setup wizard") || return $?
+  case "$choice" in
+    "") return 0 ;;
+    "Open the full setup wizard") cmd_import --scope full; return $? ;;
+    "Create a client for this checkout")
+      [[ "$root" != *[[:cntrl:]]* && "$root" != *'*'* && "$root" != *'?'* && "$root" != *'['* && "$root" != *'\'* && "$root" != *'"'* ]] || die "Checkout path cannot be used as a literal Git workspace."
+      local author email file
+      name=$(ask "New client name" "$(basename "$root" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g')") || return $?
+      name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g')
+      [[ -n "$name" ]] && ! profile_exists "$name" || die "Choose a new client name; existing profiles can be selected for adoption."
+      author=$(ask "Git author name" "$(git config --get user.name || true)") || return $?
+      email=$(ask "Git author email" "$(git config --get user.email || true)") || return $?
+      [[ -n "$author" ]] && is_sensible_git_email "$email" || die "A Git author name and valid email are required."
+      printf 'Create client %s for %s with %s <%s>. Write the profile, Git identity and conditional include; create mise.toml if absent.\n' "$name" "$root" "$author" "$email"
+      ask_yn "Create this client?" n || return 0
+      mkdir -p "$CTX_DIR/projects" || return 1
+      local lock="$CTX_DIR/projects/.organize-lock"
+      mkdir "$lock" || die "Another checkout assignment is in progress."
+      trap 'rmdir "$lock"' EXIT
+      profile_exists "$name" && die "Profile already exists."
+      owner=$(ctx_workspace_owner "$root") || return 1
+      [[ -z "$owner" && -d "$root/.git" && ! -L "$root/.git" ]] || die "Checkout ownership changed; run ctx setup again."
+      ctx_init_dirs || return 1
+      for file in "$HOME/.gitconfig" "$HOME/.config/git/ctx-$name" "$CTX_SSH_CONFIG"; do backup_file "$file" || return 1; done
+      _write_all "$name" "$author" "$email" "$root" "" "" "" "" "" "" "" "" "" "" || return 1
+      ;;
+    *)
+      name=$choice
+      printf 'Assign checkout %s to %s. Git will include %s for this checkout.\n' "$root" "$name" "$HOME/.config/git/ctx-$name"
+      ask_yn "Apply this assignment?" n || return 0
+      _ctx_organize_change adopt "$name" "$root" require-unowned || return 1
+      ;;
+  esac
+  _ctx_setup_identity "$name"
+)
+
+_ctx_setup_identity() (
+  local role ident email state origin
+  load_profile "$1"
+  printf 'Client: %s\nWorkspace: %s\nExpected Git email: %s\n' "$1" "${WORK_DIR:-—}" "${GIT_EMAIL:-—}"
+  for role in AUTHOR COMMITTER; do
+    ident=$(git var "GIT_${role}_IDENT" 2>/dev/null) || ident=""
+    email=${ident#*<}; email=${email%%>*}
+    state=unverified
+    if [[ -n "$email" && -n "${GIT_EMAIL:-}" ]]; then
+      if [[ "$(printf %s "$email" | tr '[:upper:]' '[:lower:]')" == "$(printf %s "$GIT_EMAIL" | tr '[:upper:]' '[:lower:]')" ]]; then state=matched; else state=mismatch; fi
+    fi
+    printf 'Git %s: %s (%s)\n' "$role" "${email:-—}" "$state"
+    if [[ "$state" == mismatch ]]; then printf 'Review GIT_%s_EMAIL and git config --show-origin --get user.email.\n' "$role"; fi
+  done
+  if origin=$(git config --show-origin --get user.email); then printf 'Git email setting: %s\n' "$origin"; fi
+)
+
 cmd_import() {
+  if [[ $# == 0 && -t 0 && "${CTX_DRY_RUN:-0}" != 1 ]]; then
+    local workspace_rc=0
+    _ctx_setup_workspace || workspace_rc=$?
+    [[ $workspace_rc == 3 ]] || return "$workspace_rc"
+  fi
   local CTX_SETUP_CONFIG_PATH="" CTX_SETUP_BATCH=false CTX_SETUP_AUTO_YES=0
-  local CTX_SETUP_SCOPE="full" CTX_SETUP_EXTEND="" CTX_SETUP_SKIP_FULL=""
+  local explicit_full=false CTX_SETUP_SCOPE="full" CTX_SETUP_EXTEND="" CTX_SETUP_SKIP_FULL=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -h|--help)
@@ -350,7 +440,7 @@ cmd_import() {
       --scope)
         [[ -n "${2-}" ]] || die "setup: --scope requires clone or full"
         case "$2" in
-          clone|full) CTX_SETUP_SCOPE="$2" ;;
+          clone|full) CTX_SETUP_SCOPE="$2"; [[ "$2" == full ]] && explicit_full=true ;;
           *) die "setup: --scope must be clone or full" ;;
         esac
         shift 2
@@ -572,7 +662,7 @@ cmd_import() {
   if [[ -n "$CTX_SETUP_EXTEND" ]]; then
     _ctx_setup_interactive_extend "$CTX_SETUP_EXTEND"
     CTX_SETUP_SKIP_FULL=1
-  elif ! _ctx_setup_scope_clone; then
+  elif ! _ctx_setup_scope_clone && { ! $explicit_full || [[ ! -t 0 ]]; }; then
     local _scope_pick=""
     _scope_pick=$(pick_one \
       "What do you need for this profile?" \
@@ -583,7 +673,7 @@ cmd_import() {
       _ctx_setup_interactive_clone
       CTX_SETUP_SKIP_FULL=1
     fi
-  else
+  elif _ctx_setup_scope_clone; then
     _ctx_setup_interactive_clone
     CTX_SETUP_SKIP_FULL=1
   fi
@@ -976,7 +1066,7 @@ cmd_import() {
     "$AWS_PROFILE_NAME" "$AZURE_SUBSCRIPTION" "$AZURE_TENANT" \
     "$GCP_PROJECT" "$GCP_ACCOUNT" "$KUBE_CONTEXT" \
     "${SECRET_KEYS[*]+"${SECRET_KEYS[*]}"}" "$EXTRA_ENVS" \
-    "${SIGNING_FORMAT:-}" "${SIGNING_KEY:-}"
+    "${SIGNING_FORMAT:-}" "${SIGNING_KEY:-}" || return 1
 
   # ── Final summary ────────────────────────────────────────────────────────
   echo ""
@@ -1043,7 +1133,7 @@ cmd_setup_help() {
       "  ctx setup --help    ctx help setup   (this screen)" \
       "" \
       "$(gum style --faint "Interactive")" \
-      "  • 8 steps ending in a review table; nothing is written until you confirm." \
+      "  • In a client workspace, check Git identity or manage the client. In an unowned checkout, choose or create a client." \
       "  • Ctrl+C cancels where supported." \
       "" \
       "$(gum style --faint "Flags")" \
@@ -1077,7 +1167,7 @@ cmd_setup_help() {
     echo "           ctx setup --help    ctx help setup"
     echo ""
     bold "Interactive"
-    echo "  • 8 steps with a review; nothing is written until you confirm."
+    echo "  • In a client workspace, check Git identity or manage the client. In an unowned checkout, choose or create a client."
     echo ""
     bold "Flags"
     echo "  --scope clone|full   clone = SSH + ctx clone; extend later with --extend NAME"
@@ -1186,10 +1276,12 @@ _write_all() {
   # 2. Git identity file (used by includeIf)
   mkdir -p "$HOME/.config/git"
   local git_identity_file="$HOME/.config/git/ctx-${profile}"
-  : > "$git_identity_file"
-  git config --file "$git_identity_file" user.name "$git_name"
+  if ! { : > "$git_identity_file" && git config --file "$git_identity_file" user.name "$git_name"; }; then
+    error "Could not write $git_identity_file"
+    return 1
+  fi
   if is_sensible_git_email "$git_email"; then
-    git config --file "$git_identity_file" user.email "$git_email"
+    git config --file "$git_identity_file" user.email "$git_email" || { error "Could not write $git_identity_file"; return 1; }
     success "Git identity file: ~/.config/git/ctx-${profile}"
   else
     warn "Skipped git email in identity file (invalid): $git_email"
