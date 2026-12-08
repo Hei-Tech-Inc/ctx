@@ -18,11 +18,12 @@ type Runner func(name string, args ...string) error
 // Wizard holds what the interactive setup steps share: the terminal and its
 // prompter, the styled output, the account scan, and the injected world.
 type Wizard struct {
-	T      tui.Term
-	P      tui.Prompter
-	U      Out
-	Det    Detected
-	DryRun bool
+	T        tui.Term
+	P        tui.Prompter
+	U        Out
+	Det      Detected
+	DryRun   bool
+	FullOnly bool // --scope full or explicit full-wizard choice
 	// PWD is Bash's $PWD; Home is $HOME.
 	PWD, Home string
 	// Run runs a tool with the terminal's stdin, stdout and stderr. RunQuiet

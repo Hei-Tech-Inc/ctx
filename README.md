@@ -196,6 +196,10 @@ ctx setup
 ctx use <name>
 ```
 
+**Already in a checkout?** Run `ctx setup` in the terminal, including from a nested project folder. For an owned folder it shows the open folder, checkout, owning client, workspace, and Git's effective author and committer emails. A mismatch includes the Git configuration origin when available. You can finish there, connect already-enabled MCP servers to the open editor folder, or edit the client settings.
+
+For an unowned ordinary checkout, choose an existing client to adopt the repository root or create a client with just a name and Git identity. The creation screen uses the checkout's current Git settings as suggestions and previews the profile, Git include, and optional new `mise.toml` before writing. The local identity check runs immediately after either action. The full wizard is still available through the menu or `ctx setup --scope full`. Piped input, batch configuration, and `--dry-run` retain their existing wizard flows.
+
 ### Clone-only profile (add the rest later)
 
 If you only need **`ctx clone`** to rewrite `git@github.com:…` → `git@github-<profile>:…`:

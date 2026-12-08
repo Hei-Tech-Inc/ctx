@@ -129,10 +129,10 @@ ask_secret() {
 ask_yn() {
   local prompt="$1" default="${2:-y}"
   if $HAS_GUM; then
-    local affirm="Yes" deny="No"
-    [[ "$default" == "n" ]] && affirm="No" && deny="Yes"
+    local gum_default=true
+    [[ "$default" == "n" ]] && gum_default=false
     gum confirm \
-      --affirmative "$affirm" --negative "$deny" \
+      --affirmative "Yes" --negative "No" --default="$gum_default" \
       --prompt.foreground 99 \
       "$prompt (Ctrl+C to cancel)"
     local rc=$?
@@ -1507,4 +1507,26 @@ ctx_adopted_path() {
     return 0
   done
   return 1
+}
+
+# Physical workspace ownership for onboarding. Only an explicit adoption or a
+# configured WORK_DIR can select the client; a repository .ctx hint cannot.
+ctx_workspace_owner() {
+  local here=$1 owner="" match conf wd name best="" ambiguous=false
+  match=$(ctx_adopted_path "$here" "$CTX_PROFILES_DIR") || match=""
+  if [[ -n "$match" ]]; then printf '%s\n' "${match%%$'\t'*}"; return 0; fi
+  for conf in "$CTX_PROFILES_DIR"/*.conf; do
+    [[ -f "$conf" ]] || continue
+    name=${conf##*/}; name=${name%.conf}
+    wd=$(ctx_profile_read_work_dir "$conf") || continue
+    [[ "$wd" == /* ]] || continue
+    wd=$(cd -- "$wd" 2>/dev/null && pwd -P) || continue
+    if [[ "$here" == "$wd" || "$here" == "$wd/"* ]]; then
+      if (( ${#wd} > ${#best} )); then best=$wd; owner=$name; ambiguous=false
+      elif [[ "$wd" == "$best" ]]; then ambiguous=true
+      fi
+    fi
+  done
+  $ambiguous && die "More than one profile owns this workspace; review WORK_DIR before assigning it."
+  printf '%s\n' "$owner"
 }
