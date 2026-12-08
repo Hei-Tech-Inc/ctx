@@ -13,6 +13,7 @@ import (
 	"github.com/Hei-Tech-Inc/ctx/internal/gitident"
 	"github.com/Hei-Tech-Inc/ctx/internal/gitssh"
 	"github.com/Hei-Tech-Inc/ctx/internal/secret"
+	"github.com/Hei-Tech-Inc/ctx/internal/shortcuts"
 	"github.com/Hei-Tech-Inc/ctx/internal/shquote"
 	"github.com/Hei-Tech-Inc/ctx/internal/tui"
 )
@@ -339,6 +340,7 @@ func Write(in Inputs, u Out) error {
 	if failed {
 		return ErrWriteFailed
 	}
+	shortcuts.AfterSetup(ctxDir(), p, u)
 	return nil
 }
 

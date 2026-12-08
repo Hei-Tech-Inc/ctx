@@ -1530,3 +1530,124 @@ ctx_workspace_owner() {
   $ambiguous && die "More than one profile owns this workspace; review WORK_DIR before assigning it."
   printf '%s\n' "$owner"
 }
+
+# ─── Shell shortcuts ─────────────────────────────────────────────────────────
+# ~/.ctx/shortcuts.sh and .fish put ctx's bin dir on PATH and define one alias
+# per profile workspace (`acme` → cd to acme's WORK_DIR). One block in the shell
+# rc sources the file; setup, rename and remove regenerate it. shortcuts=off in
+# ~/.ctx/config turns this off. internal/shortcuts mirrors this byte for byte.
+CTX_SHORTCUTS_BEGIN="# BEGIN ctx shortcuts"
+CTX_SHORTCUTS_END="# END ctx shortcuts"
+_CTX_SHORTCUT_RESERVED=" alias and bg bind begin break builtin case cd command compgen complete continue ctx declare dirs disown do done echo elif else emulate enable end esac eval exec exit export false fc fg fi for function functions getopts hash help history if in jobs kill let local logout not or popd printf pushd pwd read readonly return select set setopt shift source suspend switch test then time times trap true type typeset ulimit umask unalias unset until wait which while "
+
+ctx_shortcuts_off() {
+  [[ "$(grep '^shortcuts=' "$CTX_CONFIG" 2>/dev/null | tail -1 | cut -d= -f2-)" == off ]]
+}
+
+# Safe inside double quotes in sh and fish: no expansion, escape or quote chars.
+_ctx_shortcut_plain() {
+  [[ -n "$1" && "$1" != *[\"\$\`\\\']* && "$1" != *[[:cntrl:]]* ]]
+}
+
+# Why profile NAME (workspace WD) gets no shortcut; empty when it gets one.
+ctx_shortcut_skip_reason() {
+  local name="$1" wd="$2"
+  if [[ -z "$wd" || "$wd" != /* ]]; then echo "it has no workspace folder"
+  elif [[ ! "$name" =~ ^[a-z0-9_][a-z0-9_-]*$ ]]; then echo "the name is not a plain command name"
+  elif [[ "$_CTX_SHORTCUT_RESERVED" == *" $name "* ]] || type -P "$name" >/dev/null 2>&1; then
+    echo "a command named '$name' already exists"
+  elif ! _ctx_shortcut_plain "$wd"; then echo "its folder path has quote or \$ characters"
+  fi
+}
+
+# WORK_DIR of profile NAME as shortcuts use it (~ expanded, no trailing /).
+_ctx_shortcut_work_dir() {
+  ctx_profile_read_work_dir "$CTX_PROFILES_DIR/$1.conf" 2>/dev/null || true
+}
+
+# The shortcuts file for KIND (sh|fish) on stdout.
+ctx_shortcuts_render() {
+  local kind="$1" name wd
+  printf '# ctx shortcuts — written by ctx setup, rename and remove; edits are overwritten.\n'
+  printf '# Turn off: add shortcuts=off to %s/config and delete the ctx shortcuts block from your shell rc.\n' "$CTX_DIR"
+  if _ctx_shortcut_plain "${CTX_BIN:-}"; then
+    if [[ "$kind" == fish ]]; then
+      printf 'contains -- "%s" $PATH; or set -gx PATH "%s" $PATH\n' "$CTX_BIN" "$CTX_BIN"
+    else
+      printf 'case ":$PATH:" in *":%s:"*) ;; *) PATH="%s:$PATH"; export PATH ;; esac\n' "$CTX_BIN" "$CTX_BIN"
+    fi
+  fi
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    wd="$(_ctx_shortcut_work_dir "$name")"
+    [[ -z "$(ctx_shortcut_skip_reason "$name" "$wd")" ]] || continue
+    if [[ "$kind" == fish ]]; then
+      printf "alias %s 'cd \"%s\"'\n" "$name" "$wd"
+    else
+      printf "alias %s='cd \"%s\"'\n" "$name" "$wd"
+    fi
+  done < <(profile_list | LC_ALL=C sort)
+}
+
+# Rewrite both shortcut files. Returns 1 when one could not be written.
+ctx_shortcuts_write() {
+  local kind file tmp
+  mkdir -p "$CTX_DIR" || return 1
+  for kind in sh fish; do
+    file="$CTX_DIR/shortcuts.$kind"
+    tmp="$(mktemp "$CTX_DIR/.shortcuts.XXXXXX")" || return 1
+    if ! ctx_shortcuts_render "$kind" >"$tmp" || ! mv -f "$tmp" "$file"; then
+      rm -f "$tmp"
+      return 1
+    fi
+  done
+}
+
+# Refresh the files after a profile was renamed or removed, if shortcuts are in use.
+ctx_shortcuts_refresh() {
+  ctx_shortcuts_off && return 0
+  [[ -f "$CTX_DIR/shortcuts.sh" || -f "$CTX_DIR/shortcuts.fish" ]] || return 0
+  ctx_shortcuts_write || warn "Could not update $CTX_DIR/shortcuts.sh"
+}
+
+# The rc file for $SHELL (as ctx install-hook picks it), or nothing.
+ctx_shortcuts_rc() {
+  case "${SHELL:-}" in
+    */zsh)  echo "$HOME/.zshrc" ;;
+    */bash) echo "$HOME/.bashrc" ;;
+    */fish) echo "$HOME/.config/fish/config.fish" ;;
+  esac
+}
+
+# After setup wrote PROFILE: refresh the files, make sure the rc sources them,
+# and say how to use the shortcut. Never fails setup.
+ctx_shortcuts_after_setup() {
+  local profile="$1" wd reason rc kind file
+  ctx_shortcuts_off && return 0
+  ctx_shortcuts_write || { warn "Could not write $CTX_DIR/shortcuts.sh"; return 0; }
+  wd="$(_ctx_shortcut_work_dir "$profile")"
+  [[ -n "$wd" ]] || return 0
+  reason="$(ctx_shortcut_skip_reason "$profile" "$wd")"
+  if [[ -n "$reason" ]]; then
+    warn "No shortcut for '$profile': $reason."
+    return 0
+  fi
+  rc="$(ctx_shortcuts_rc)"
+  if [[ -z "$rc" ]] || ! _ctx_shortcut_plain "$CTX_DIR"; then
+    dim "  Shortcut '$profile' is in $CTX_DIR/shortcuts.sh — source that file from your shell's startup file."
+    return 0
+  fi
+  if ! grep -qxF "$CTX_SHORTCUTS_BEGIN" "$rc" 2>/dev/null; then
+    kind="sh"; [[ "$rc" == */config.fish ]] && kind="fish"
+    file="$CTX_DIR/shortcuts.$kind"
+    backup_file "$rc" || warn "Could not back up $rc" >&2
+    mkdir -p "$(dirname -- "$rc")" 2>/dev/null
+    if [[ "$kind" == fish ]]; then
+      printf '\n%s\ntest -f "%s"; and source "%s"\n%s\n' "$CTX_SHORTCUTS_BEGIN" "$file" "$file" "$CTX_SHORTCUTS_END"
+    else
+      printf '\n%s\nif [ -f "%s" ]; then . "%s"; fi\n%s\n' "$CTX_SHORTCUTS_BEGIN" "$file" "$file" "$CTX_SHORTCUTS_END"
+    fi 2>/dev/null >>"$rc" || { warn "Could not add ctx shortcuts to $rc"; return 0; }
+    success "Shortcuts added to $rc (ctx on PATH, one command per client)"
+  fi
+  success "Shortcut: type '$profile' in a new terminal to go to $wd"
+}

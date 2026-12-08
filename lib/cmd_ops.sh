@@ -661,6 +661,7 @@ cmd_remove() {
 
   rm -f "${CTX_DIR}/projects/${name}.gitconfig" || return 1
   rm -f "$CTX_PROFILES_DIR/${name}.conf"
+  ctx_shortcuts_refresh
   success "Profile '$name' removed."
   echo ""
 }

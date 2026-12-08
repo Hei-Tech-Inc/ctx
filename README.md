@@ -200,6 +200,8 @@ ctx use <name>
 
 For an unowned ordinary checkout, choose an existing client to adopt the repository root or create a client with just a name and Git identity. The creation screen uses the checkout's current Git settings as suggestions and previews the profile, Git include, and optional new `mise.toml` before writing. The local identity check runs immediately after either action. The full wizard is still available through the menu or `ctx setup --scope full`. Piped input, batch configuration, and `--dry-run` retain their existing wizard flows.
 
+**Client shortcuts.** After setup writes a profile that has a workspace folder, typing the client's name in a new terminal takes you there: `acme` runs `cd ~/clients/acme`, and the autoswitch hook then switches to that client. Setup writes the aliases to `~/.ctx/shortcuts.sh` (and `shortcuts.fish`) along with a line that puts `ctx` itself on `PATH`, so `ctx` works from any folder even when you run it from a cloned repository. It adds one `# BEGIN ctx shortcuts` block to the rc file for `$SHELL` (`~/.zshrc`, `~/.bashrc` or `~/.config/fish/config.fish`) that sources the file. `ctx rename` and `ctx remove` keep the file current. A client whose name is already a command (`ls`, `test`, an installed program) gets no alias, and setup says so. To turn shortcuts off, add `shortcuts=off` to `~/.ctx/config` and delete the block from your rc file.
+
 ### Clone-only profile (add the rest later)
 
 If you only need **`ctx clone`** to rewrite `git@github.com:…` → `git@github-<profile>:…`:

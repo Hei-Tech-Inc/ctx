@@ -2088,6 +2088,55 @@ EOS
   export PATH="$td/fake:$ROOT_DIR/bin:$PATH"
 }
 
+# Setup writes ~/.ctx/shortcuts.sh (ctx on PATH + one alias per workspace) and
+# one rc block; Go and Bash write the same file; remove and rename refresh it.
+test_setup_shortcuts() {
+  (
+    set -euo pipefail
+    local td mode out
+    td="$(cd "$(mktemp -d)" && pwd -P)"
+    for mode in on off; do
+      export HOME="$td/$mode/home" CTX_DIR="$td/$mode/home/.ctx" GIT_CONFIG_NOSYSTEM=1 CTX_SECRET_PROVIDER=file SHELL=/bin/bash CTX_CORE=$mode
+      mkdir -p "$HOME" "$td/$mode/w/acme" "$td/$mode/w/ls"
+      for n in acme beta ls; do
+        printf 'PROFILE_NAME=%s\nGIT_NAME=Dev\nGIT_EMAIL=dev@acme.com\nWORK_DIR=%s\n' "$n" "$td/$mode/w/$n" >"$td/$mode/$n.cfg"
+      done
+      out="$(cd "$td/$mode/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/$mode/acme.cfg" -y 2>&1)" || { echo "setup $mode: $out"; exit 1; }
+      [[ "$out" == *"Shortcut: type 'acme' in a new terminal to go to $td/$mode/w/acme"* ]] || { echo "message $mode: $out"; exit 1; }
+      grep -qxF "alias acme='cd \"$td/$mode/w/acme\"'" "$CTX_DIR/shortcuts.sh" || { echo "alias $mode"; cat "$CTX_DIR/shortcuts.sh"; exit 1; }
+      grep -qF "PATH=\"$ROOT_DIR/bin:\$PATH\"" "$CTX_DIR/shortcuts.sh" || { echo "PATH $mode"; exit 1; }
+      grep -qxF "alias acme 'cd \"$td/$mode/w/acme\"'" "$CTX_DIR/shortcuts.fish" || { echo "fish $mode"; exit 1; }
+      (cd "$td/$mode/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/$mode/beta.cfg" -y >/dev/null 2>&1) || { echo "setup beta $mode"; exit 1; }
+      [[ "$(grep -c '^# BEGIN ctx shortcuts$' "$HOME/.bashrc")" == 1 ]] || { echo "rc block $mode"; cat "$HOME/.bashrc"; exit 1; }
+      grep -q "^alias beta=" "$CTX_DIR/shortcuts.sh" || { echo "beta $mode"; exit 1; }
+      # A name that is already a command gets no alias.
+      out="$(cd "$td/$mode/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/$mode/ls.cfg" -y 2>&1)" || { echo "setup ls $mode: $out"; exit 1; }
+      [[ "$out" == *"No shortcut for 'ls': a command named 'ls' already exists."* ]] || { echo "ls msg $mode: $out"; exit 1; }
+      ! grep -q '^alias ls=' "$CTX_DIR/shortcuts.sh" || { echo "ls alias $mode"; exit 1; }
+      # The alias works in a shell that sources the rc block.
+      out="$(HOME="$HOME" bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"
+beta
+pwd')"
+      [[ "$out" == "$td/$mode/w/beta" ]] || { echo "cd $mode: $out"; exit 1; }
+      printf 'y\n' | "$ROOT_DIR/bin/ctx" --no-gum remove beta >/dev/null 2>&1 || { echo "remove $mode"; exit 1; }
+      ! grep -q '^alias beta=' "$CTX_DIR/shortcuts.sh" || { echo "beta kept $mode"; exit 1; }
+    done
+    diff <(sed "s#$td/on#X#g" "$td/on/home/.ctx/shortcuts.sh") <(sed "s#$td/off#X#g" "$td/off/home/.ctx/shortcuts.sh") \
+      || { echo "Go and Bash shortcuts differ"; exit 1; }
+    diff <(sed "s#$td/on#X#g" "$td/on/home/.bashrc") <(sed "s#$td/off#X#g" "$td/off/home/.bashrc") \
+      || { echo "Go and Bash rc blocks differ"; exit 1; }
+    # shortcuts=off: no files, no rc block.
+    export HOME="$td/no/home" CTX_DIR="$td/no/home/.ctx" CTX_CORE=on
+    mkdir -p "$CTX_DIR" "$td/no/w/acme"
+    printf 'shortcuts=off\n' >"$CTX_DIR/config"
+    printf 'PROFILE_NAME=acme\nGIT_NAME=Dev\nGIT_EMAIL=dev@acme.com\nWORK_DIR=%s\n' "$td/no/w/acme" >"$td/no/acme.cfg"
+    (cd "$td/no/w" && "$ROOT_DIR/bin/ctx" --no-gum setup --config "$td/no/acme.cfg" -y >/dev/null 2>&1) || { echo "setup off"; exit 1; }
+    [[ ! -e "$CTX_DIR/shortcuts.sh" && ! -e "$HOME/.bashrc" ]] || { echo "shortcuts=off ignored"; exit 1; }
+    rm -rf "$td"
+  ) || fail "setup shortcuts"
+  pass "setup adds client shortcuts and ctx to PATH once; Go and Bash agree; off is respected"
+}
+
 # Paths and file hashes under a directory (for "nothing changed" checks).
 _tree_digest() {
   (cd "$1" && find . -print | LC_ALL=C sort && find . -type f -exec shasum {} + | LC_ALL=C sort)
@@ -3314,5 +3363,6 @@ test_installer_requires_release_checksum
 test_installer_honors_ctx_repo
 test_temp_guard_restores_traps
 test_upgrade_dry_run_and_temp_cleanup
+test_setup_shortcuts
 bash "$ROOT_DIR/test/organize-sources.sh"
 echo "All tests passed."
