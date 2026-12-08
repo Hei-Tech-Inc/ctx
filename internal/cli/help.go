@@ -77,7 +77,7 @@ func helpCard(ver string) string {
 		"  agent-rules      Print or --write [file] AI agent instructions (AGENTS.md)",
 		"  mcp              Run the ctx MCP server (stdio) for AI agents; --profile NAME",
 		"  mcp install <claude|cursor>  Register the MCP server with Claude Code or Cursor",
-		"  mcp config <claude|codex> PROFILE  Print project config for external MCP servers",
+		"  mcp catalog|enable|list|disable|connect  Manage MCP servers for this workspace",
 		"  knowledge init|remember|recall|forget|suggestions  Manage per-client knowledge",
 		"",
 		title("SECRETS  (Keychain or ~/.ctx/secrets)"),

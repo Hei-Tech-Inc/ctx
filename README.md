@@ -383,7 +383,18 @@ Notes are private Markdown files under `~/.ctx/knowledge/<profile>/memories/`. R
 
 ### Third-party MCP servers for individual clients
 
-Keep one local stdio server definition per tool and client. You can have an `ado` server for Acme and another `ado` for Contoso, open both projects at once, and give each process a different organization, credential and login cache.
+From the folder you open in your editor, enable a preset and connect your host. A nested folder or adopted checkout automatically selects its owning client.
+
+```bash
+ctx mcp enable ado       # prompts for the organization and, in a terminal, a hidden PAT
+ctx mcp connect claude   # use "codex" for a trusted Codex project
+```
+
+Install the provider executable on PATH first. The **ado** preset uses `mcp-server-azuredevops`, **aws** uses `awslabs.aws-api-mcp-server`, and **azure** uses `azmcp`. AWS uses the named profile from ctx or `ctx mcp enable aws PROFILE`; configure that profile in the server home printed by the command. Azure uses the configured tenant and subscription and prints the two service principal secret keys to set. AWS and Azure presets request read-only operations; provider permissions determine actual access. [Azure DevOps installation](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md) · [AWS API installation](https://awslabs.github.io/mcp/servers/aws-api-mcp-server) · [Azure MCP Server](https://learn.microsoft.com/azure/developer/azure-mcp-server/)
+
+Use `ctx mcp catalog` to see presets and `ctx mcp list` to see the current client's servers. Enable once per client and connect once per editor project; repeat connect after adding a server. Connect adds missing registrations, preserves unrelated settings, and reports conflicting names. Review any global registrations separately. To stop new launches, run `ctx mcp disable ado` and disconnect existing sessions in your editor. Connect does not remove host entries. Credentials and caches stay available for re-enabling.
+
+**Custom servers.** Keep one local stdio server definition per tool and client. You can have an `ado` server for Acme and another `ado` for Contoso, open both projects at once, and give each process a different organization, credential and login cache.
 
 1. Create a ctx profile with a workspace for each client, or adopt its existing checkout. Install the server executable you intend to trust. For Acme, create `~/.ctx/mcp/acme/servers.toml` (under `$CTX_DIR/mcp` if customized). The following example uses Microsoft's local Azure DevOps server. Substitute its installed absolute executable path and your organization.
 

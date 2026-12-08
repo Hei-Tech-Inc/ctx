@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,50 +29,89 @@ type externalServer struct {
 var mcpName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+var errMCPUsage = errors.New(strings.TrimSpace(mcpUsage))
+
 func externalMCP(args []string, out, stderr io.Writer) int {
-	if len(args) != 3 || (args[0] == "config" && args[1] != "claude" && args[1] != "codex") {
-		fmt.Fprint(stderr, mcpUsage)
-		return 2
+	if args[0] == "catalog" && len(args) == 1 {
+		fmt.Fprintln(out, "ado    Azure DevOps\naws    AWS API\nazure  Azure MCP Server")
+		return 0
 	}
-	client := args[1]
-	if args[0] == "config" {
-		client = args[2]
-	}
-	err := projectMCP(args, client, out)
+	err := projectMCP(args, out)
 	if err != nil {
 		fmt.Fprintln(stderr, "ctx mcp:", err)
+		if errors.Is(err, errMCPUsage) {
+			return 2
+		}
 		return 1
 	}
 	return 0
 }
 
-func projectMCP(args []string, client string, out io.Writer) error {
-	if !mcpName.MatchString(client) {
-		return errors.New("invalid profile name")
+func projectMCP(args []string, out io.Writer) error {
+	op := args[0]
+	switch op {
+	case "config", "connect":
+		if (len(args) != 2 && !(op == "config" && len(args) == 3)) || (args[1] != "claude" && args[1] != "codex") {
+			return errMCPUsage
+		}
+	case "list":
+		if len(args) != 1 {
+			return errMCPUsage
+		}
+	case "enable":
+		if len(args) != 2 && len(args) != 3 {
+			return errMCPUsage
+		}
+	case "launch", "disable":
+		if (op == "launch" && len(args) != 3) || (op == "disable" && len(args) != 2) {
+			return errMCPUsage
+		}
+	default:
+		return errMCPUsage
 	}
 	dir := profile.Dir()
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	owner, err := resolve.WorkspaceOwner(cwd, dir)
+	client, err := resolve.WorkspaceOwner(cwd, dir)
 	if err != nil {
 		return err
 	}
-	if owner != client {
-		return fmt.Errorf("start inside a workspace owned by profile %q", client)
+	if !mcpName.MatchString(client) {
+		return errors.New("open a workspace owned by one ctx profile, or adopt this checkout first")
+	}
+	if (op == "launch" && args[1] != client) || (op == "config" && len(args) == 3 && args[2] != client) {
+		return fmt.Errorf("workspace belongs to %q; requested profile differs", client)
 	}
 	base := filepath.Join(filepath.Dir(dir), "mcp", client)
 	selected, err := profile.Load(dir, client)
 	if err != nil {
 		return err
 	}
-	servers, err := readExternalServers(filepath.Join(base, "servers.toml"), selected.SecretKeys)
+	if op == "disable" {
+		return disablePreset(base, client, args[1], out)
+	}
+	servers, err := configuredServers(base, selected.SecretKeys)
 	if err != nil {
 		return err
 	}
-	if args[0] == "config" {
+	switch op {
+	case "enable":
+		return enablePreset(base, selected, args[1:], servers, out)
+	case "list":
+		fmt.Fprintf(out, "Client: %s\n", client)
+		if len(servers) == 0 {
+			fmt.Fprintln(out, "No servers enabled. Run ctx mcp catalog.")
+		}
+		for _, name := range slices.Sorted(maps.Keys(servers)) {
+			fmt.Fprintln(out, name)
+		}
+		return nil
+	case "config":
 		return renderMCP(out, args[1], client, servers)
+	case "connect":
+		return connectProject(out, cwd, args[1], client, servers)
 	}
 	name := args[2]
 	s, ok := servers[name]

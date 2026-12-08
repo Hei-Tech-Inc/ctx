@@ -28,7 +28,7 @@ complete -c ctx -n '__fish_seen_subcommand_from ctx env' -l secrets -d 'Include 
 complete -c ctx -n '__fish_seen_subcommand_from ctx env' -l fish -d 'Fish syntax'
 complete -c ctx -n '__fish_seen_subcommand_from ctx run' -s p -l profile -d 'Profile' -x -a '(__fish_ctx_profiles)'
 complete -c ctx -n '__fish_seen_subcommand_from ctx mcp' -a 'install' -d 'Register with Claude Code or Cursor'
-complete -c ctx -n '__fish_seen_subcommand_from ctx mcp' -a 'config launch' -d 'Client-specific external MCP servers'
+complete -c ctx -n '__fish_seen_subcommand_from ctx mcp' -a 'catalog enable list disable connect config launch' -d 'Client-specific external MCP servers'
 complete -c ctx -n '__fish_seen_subcommand_from ctx mcp' -l profile -d 'Serve one profile' -x -a '(__fish_ctx_profiles)'
 complete -c ctx -n '__fish_seen_subcommand_from mcp; and __fish_seen_subcommand_from install' -a 'claude cursor'
 complete -c ctx -n '__fish_seen_subcommand_from ctx knowledge' -a 'init remember recall forget suggestions'
